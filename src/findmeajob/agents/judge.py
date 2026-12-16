@@ -7,6 +7,7 @@ from findmeajob.agents.deps import Deps
 from findmeajob.llm import ask
 from findmeajob.memory import is_skipped, profile_context, read_profile
 from findmeajob.state import CaseState, posting_text
+from findmeajob.vetting import vet_posting
 
 SYSTEM = (
     "You are Judge. You decide whether a job seeker should apply to a posting, from their profile and master CV. "
@@ -52,4 +53,8 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
         "must_haves_covered": [*note.technical.covered, *note.behavioural.covered],
         "must_haves_missing": [*note.technical.missing, *note.behavioural.missing],
     }
-    return {"fit": fit, "stage": "skipped" if note.recommendation == "skip" else "judged"}
+    vet = vet_posting(posting, profile).model_dump()
+    for issue in vet.get("issues", []):
+        if issue.get("kind") in ("stale", "knockout"):
+            fit.setdefault("red_flags", []).append(issue["message"])
+    return {"fit": fit, "vet": vet, "stage": "skipped" if note.recommendation == "skip" else "judged"}

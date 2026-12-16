@@ -60,6 +60,11 @@ export type Case = {
 	last_agent?: string;
 	filters: { region?: string; skill?: string; arrangement?: string };
 	posting: { title: string; company: string; url: string; location?: string; source?: string; salary?: string };
+	vet?: {
+		issues: { kind: string; message: string; detail?: string }[];
+		stale_days?: number | null;
+		posting_date?: string;
+	};
 	fit?: {
 		recommendation: string;
 		reason: string;
@@ -92,7 +97,7 @@ export type Case = {
 			errors: string[];
 		}[];
 		salary?: { low: number; high: number; figure: number; currency: string; period: string; sources: string[] };
-		confirmation?: { url: string; confirmed: string };
+		confirmation?: { url: string; confirmed: string; screenshot?: string };
 	};
 	mail: Mail[];
 	brief?: {
@@ -189,6 +194,8 @@ export const api = {
 		request('POST', '/scout', { region, skill, arrangement, title_only: true }),
 	addPosting: (url: string) => request('POST', '/cases', { url }),
 	approve: (id: string, body: string) => request<CaseDetail>('POST', `/cases/${id}/approve`, { body }),
+	submitApplication: (id: string) => request<CaseDetail>('POST', `/cases/${id}/submit`),
+	declineApplication: (id: string) => request<CaseDetail>('POST', `/cases/${id}/decline`),
 	discard: (id: string) => request<CaseDetail>('POST', `/cases/${id}/discard`),
 	close: (id: string) => request<CaseDetail>('POST', `/cases/${id}/close`),
 	retry: (id: string) => request('POST', `/cases/${id}/retry`),

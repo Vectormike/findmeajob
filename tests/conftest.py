@@ -30,6 +30,11 @@ POSTING = {
 FILTERS = {"region": "germany", "skill": "Node.js", "arrangement": "any"}
 
 
+async def submit_through_gate(workflow: Workflow, case_id: str) -> None:
+    if await workflow.waiting(case_id):
+        await workflow.resume(case_id, {"type": "submit"})
+
+
 @pytest.fixture
 def deps(tmp_path: Any) -> Deps:
     return Deps(

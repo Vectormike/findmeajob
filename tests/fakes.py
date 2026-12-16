@@ -133,6 +133,10 @@ class FakeSession:
             self.chrome.step += 1
         return outcome
 
+    async def screenshot(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fake-proof")
+
 
 class FakeChrome:
     def __init__(

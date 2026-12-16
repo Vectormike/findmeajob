@@ -63,6 +63,15 @@ export function timeline(c: Case): Item[] {
 			action: 'cv'
 		});
 	}
+	if (c.vet?.issues?.length) {
+		items.push({
+			kind: 'agent',
+			at: applied - 900,
+			agent: 'judge',
+			title: 'Pre-apply checks',
+			bullets: c.vet.issues.map((issue) => `${issue.kind}: ${issue.message}`)
+		});
+	}
 	if (c.application) {
 		const a = c.application;
 		items.push(

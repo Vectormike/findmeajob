@@ -120,6 +120,16 @@ async def approve(request: Request, case_id: str, approval: Approval) -> dict[st
     return await act(request, case_id, {"type": "approve", "body": approval.body.strip()})
 
 
+@router.post("/cases/{case_id}/submit")
+async def submit_application(request: Request, case_id: str) -> dict[str, Any]:
+    return await act(request, case_id, {"type": "submit"})
+
+
+@router.post("/cases/{case_id}/decline")
+async def decline_application(request: Request, case_id: str) -> dict[str, Any]:
+    return await act(request, case_id, {"type": "decline"})
+
+
 @router.post("/cases/{case_id}/discard")
 async def discard(request: Request, case_id: str) -> dict[str, Any]:
     return await act(request, case_id, {"type": "discard"})
@@ -193,6 +203,16 @@ async def cv_html(request: Request, case_id: str) -> HTMLResponse:
     if not cv:
         raise HTTPException(404, "no cv yet. tailor is still cooking.")
     return HTMLResponse(cv["cv_html"], headers={"Content-Security-Policy": "script-src 'none'"})
+
+
+@router.get("/cases/{case_id}/application.jpg")
+async def application_proof(request: Request, case_id: str) -> Response:
+    application = (await workflow_of(request).case(case_id)).get("application") or {}
+    shot = (application.get("confirmation") or {}).get("screenshot", "")
+    if not shot or not Path(shot).exists():
+        raise HTTPException(404, "no submission screenshot yet.")
+    image = Path(shot).read_bytes()
+    return Response(image, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/cases/{case_id}/cv.pdf")

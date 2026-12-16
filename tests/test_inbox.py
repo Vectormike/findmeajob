@@ -1,7 +1,7 @@
 from findmeajob.agents import inbox
 from findmeajob.memory import UNMATCHED, list_values
 from findmeajob.tools.readai import read_meeting_notes
-from tests.conftest import FILTERS, POSTING
+from tests.conftest import FILTERS, POSTING, submit_through_gate
 from tests.fakes import message
 
 CASES = [
@@ -23,6 +23,7 @@ def test_ambiguous_or_unknown_mail_does_not_match():
 
 async def test_poll_files_mail_on_its_case_and_parks_the_rest(workflow, deps):
     await workflow.start("c1", POSTING, FILTERS)
+    await submit_through_gate(workflow, "c1")
     deps.gmail.inbox = [
         message("Application received", "Thanks for applying to Acme", sender="no-reply@greenhouse.io", ms=2000),
         message("Weekly digest", "News", sender="news@example.com", thread="t2", ms=3000),

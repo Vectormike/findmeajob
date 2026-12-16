@@ -7,6 +7,7 @@ from langgraph.store.base import BaseStore
 from pydantic import BaseModel, Field
 
 from findmeajob.agents.deps import Deps
+from findmeajob.audit import case_log
 from findmeajob.events import broker
 from findmeajob.llm import LOW_EFFORT, ask
 from findmeajob.memory import now, profile_context, set_status
@@ -20,6 +21,16 @@ SALARY_FIELD = re.compile(r"salary|compensation|pay|remuneration|expected", re.I
 REFERRAL = re.compile(
     r"friend|referral|someone else|how did you hear|hear about|diversity|equal opportunity|"
     r"gender|race|ethnic|veteran|disability|pronoun",
+    re.I,
+)
+ESSAY = re.compile(
+    r"describe|tell us about|walk us through|share an example|production incident|"
+    r"challenge you faced|time when you",
+    re.I,
+)
+SENSITIVE = re.compile(
+    r"government.?id|passport|national id|driver.?s licence|driver.?s license|"
+    r"social security|background check consent|right to work verification",
     re.I,
 )
 TRANSIENT = (
@@ -106,6 +117,15 @@ async def answer(
     return [a.model_dump() for a in answers.answers], salary
 
 
+def needs_your_words(field: dict[str, Any]) -> bool:
+    label = field.get("label") or ""
+    if field["type"] == "file" or REFERRAL.search(label):
+        return False
+    if SENSITIVE.search(label):
+        return True
+    return field["type"] in ("textarea", "contenteditable") and bool(ESSAY.search(label))
+
+
 def missing_facts(fields: list[dict[str, Any]], answers: list[dict[str, Any]]) -> list[dict[str, Any]]:
     answered = {answer["field_id"]: answer for answer in answers}
     missing = []
@@ -126,9 +146,16 @@ def transient(error: Exception) -> bool:
 
 
 async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
+    case_id = state["case_id"]
+    prior = state.get("application") or {}
+    if prior.get("confirmation") and not prior.get("blocked"):
+        case_log(case_id, "clerk", "idempotent_skip", url=prior.get("url", ""))
+        return {"stage": "applied"}
+
     posting = state["posting"]
     url = posting.get("apply_url") or posting["url"]
-    application: dict[str, Any] = {"url": url, "at": now()}
+    application: dict[str, Any] = {**prior, "url": url, "at": now(), "idempotency_key": case_id}
+    case_log(case_id, "clerk", "start", url=url)
     if not deps.chrome:
         return {
             "application": {**application, "blocked": "chrome isn't set up, so clerk can't fill anything."},
@@ -164,6 +191,12 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
 
                     answers: list[dict[str, Any]] = []
                     if fields:
+                        essays = [field["label"] for field in fields if needs_your_words(field) and field.get("required")]
+                        if essays:
+                            joined = ", ".join(essays)
+                            raise Blocked(
+                                f"the form needs your own words on: {joined}. add answers under Profile facts, then retry Clerk."
+                            )
                         answers, salary = await answer(deps, store, state, fields, salary, validation_errors)
                         missing = missing_facts(fields, answers)
                         if missing:
@@ -199,6 +232,17 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
                     all_answers.extend(answers)
                     if outcome["status"] == "submitted":
                         application["confirmation"] = outcome["confirmation"]
+                        proof = deps.data_dir / "applications" / f"{case_id}.jpg"
+                        proof.parent.mkdir(parents=True, exist_ok=True)
+                        try:
+                            await session.screenshot(proof)
+                            application["confirmation"] = {
+                                **outcome["confirmation"],
+                                "screenshot": str(proof),
+                            }
+                        except Exception as error:
+                            case_log(case_id, "clerk", "screenshot_failed", error=str(error))
+                        case_log(case_id, "clerk", "submitted", confirmation_url=outcome["confirmation"].get("url", ""))
                         break
                     if outcome["status"] == "unconfirmed":
                         raise Blocked("the form was sent, but the site did not show a reliable confirmation.")
@@ -212,6 +256,7 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
                 )
             break
         except Blocked as reason:
+            case_log(case_id, "clerk", "blocked", reason=str(reason))
             await set_status(store, "chrome", True, f"Blocked on {url}")
             return {"application": {**application, "blocked": str(reason)}, "stage": "blocked"}
         except TimeoutError:
@@ -224,4 +269,5 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
             await set_status(store, "chrome", False, f"chrome crashed out: {error}"[:300])
             return {"application": {**application, "blocked": f"chrome crashed out: {error}"}, "stage": "blocked"}
     await set_status(store, "chrome", True, f"Submitted {url}")
+    case_log(case_id, "clerk", "done", url=url)
     return {"application": application, "stage": "applied"}

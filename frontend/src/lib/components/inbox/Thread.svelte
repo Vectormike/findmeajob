@@ -9,6 +9,7 @@
 	import Badge from '../Badge.svelte';
 	import Bubble from './Bubble.svelte';
 	import Composer from './Composer.svelte';
+	import ApplyReview from './ApplyReview.svelte';
 	import Handoff from './Handoff.svelte';
 	import MissingFacts from './MissingFacts.svelte';
 	import Prep from './Prep.svelte';
@@ -22,6 +23,7 @@
 	const items = $derived(timeline(c));
 	const busy = $derived(live.working[c.case_id]);
 	const captcha = $derived(live.captcha[c.case_id] ?? detail.captcha);
+	const needsApplyOk = $derived(detail.waiting && c.stage === 'tailored' && !c.draft);
 	const missing = $derived(
 		c.stage === 'blocked'
 			? (c.application?.missing ?? []).map((m) => (typeof m === 'string' ? { question: m, options: [] } : m))
@@ -98,6 +100,8 @@
 			{/each}
 			{#if captcha}
 				<Handoff caseId={c.case_id} />
+			{:else if needsApplyOk}
+				<ApplyReview {detail} {onchange} />
 			{:else if busy}
 				<div class="typing row">
 					<AgentAvatar name={busy} size={24} />
