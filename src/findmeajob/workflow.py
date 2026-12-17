@@ -45,11 +45,23 @@ class Workflow:
         state = {"case_id": case_id, "posting": posting, "filters": filters, "stage": "new"}
         async with self._locks[case_id]:
             await index_case(self.store, state, "scout")
-            await self._invoke(case_id, {**state, "mail": [], "debriefs": [], "sent": []})
+            await self._invoke(case_id, {**state, "mail": [], "debriefs": [], "sent": [], "status_audit": []})
 
     async def waiting(self, case_id: str) -> bool:
         snapshot = await self.graph.aget_state(self._config(case_id))
         return bool(snapshot.interrupts)
+
+    async def interrupt_node(self, case_id: str) -> str:
+        snapshot = await self.graph.aget_state(self._config(case_id))
+        if not snapshot.interrupts:
+            return ""
+        return snapshot.next[0] if snapshot.next else ""
+
+    async def merge_application(self, case_id: str, patch: dict[str, Any]) -> None:
+        config = self._config(case_id)
+        snapshot = await self.graph.aget_state(config)
+        application = {**(snapshot.values.get("application") or {}), **patch}
+        await self.graph.aupdate_state(config, {"application": application})
 
     async def resume(self, case_id: str, event: dict[str, Any]) -> bool:
         async with self._locks[case_id]:

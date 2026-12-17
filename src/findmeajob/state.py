@@ -1,14 +1,23 @@
 import operator
 from typing import Annotated, Any, TypedDict
 
-OPEN_STAGES = ("applied", "acknowledged", "in_conversation", "interview", "debriefed", "offer")
-INBOX_STAGES = (*OPEN_STAGES, "blocked", "tailored", "declined")
+OPEN_STAGES = (
+    "applied",
+    "acknowledged",
+    "in_conversation",
+    "waiting_employer",
+    "assessment",
+    "interview",
+    "debriefed",
+    "offer",
+)
+INBOX_STAGES = (*OPEN_STAGES, "blocked", "tailored", "declined", "rejected")
 STAGE_GROUPS = {
     "needs_you": ("blocked", "tailored"),
-    "applied": ("applied",),
+    "applied": ("applied", "waiting_employer"),
     "acknowledged": ("acknowledged", "in_conversation"),
-    "interview": ("interview",),
-    "debrief": ("debriefed",),
+    "interview": ("interview", "assessment"),
+    "debrief": ("debriefed", "rejected"),
 }
 
 
@@ -28,6 +37,7 @@ class CaseState(TypedDict, total=False):
     debriefs: Annotated[list[dict[str, Any]], operator.add]
     draft: dict[str, Any] | None
     sent: Annotated[list[dict[str, Any]], operator.add]
+    status_audit: Annotated[list[dict[str, Any]], operator.add]
 
 
 def posting_text(posting: dict[str, Any]) -> str:

@@ -141,7 +141,8 @@ async def test_clerk_blocks_essay_questions_without_profile_facts(workflow, deps
     )
     case = await run_case(workflow)
     assert case["stage"] == "blocked"
-    assert "your own words" in case["application"]["blocked"]
+    assert case["application"]["blocked_reason"]["code"] == "clerk_approval_queue"
+    assert case["application"]["pending_approvals"][0]["kind"] == "narrative"
 
 
 async def test_clerk_retries_once_when_the_browser_closes(workflow, deps):

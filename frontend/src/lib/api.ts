@@ -25,6 +25,8 @@ export type CaseRow = {
 	stage: string;
 	last_agent: string;
 	updated_at: string;
+	blocked_code?: string;
+	waiting_on?: string;
 	error?: string;
 	captcha?: boolean;
 };
@@ -86,6 +88,9 @@ export type Case = {
 		url: string;
 		at: string;
 		blocked?: string;
+		blocked_reason?: { code: string; title: string; detail: string; waiting_on?: string };
+		pending_approvals?: PendingApproval[];
+		approved_answers?: Record<string, string>;
 		missing?: (MissingFact | string)[];
 		answers?: { field_id: string; value: string; source: string }[];
 		fields?: { id: string; label: string }[];
@@ -118,6 +123,7 @@ export type Case = {
 	}[];
 	draft?: { kind: string; to: string; subject: string; body: string; error?: string } | null;
 	sent: { to: string; subject: string; body: string; at: string }[];
+	status_audit?: { at: string; from: string; to: string; source: string; summary: string; mail_id?: string }[];
 };
 
 export type CaseDetail = { case: Case; index: CaseRow; waiting: boolean; retryable: string[]; captcha: boolean };
@@ -134,7 +140,16 @@ export type Story = { title: string; text: string };
 
 export type FormFact = { question: string; answer: string; job?: string };
 
-export type MissingFact = { question: string; options: string[] };
+export type MissingFact = { question: string; options: string[]; field_id?: string; proposed?: string; kind?: string };
+
+export type PendingApproval = {
+	field_id: string;
+	question: string;
+	kind: string;
+	reason_code: string;
+	proposed?: string;
+	options: string[];
+};
 
 export type Profile = {
 	name: string;

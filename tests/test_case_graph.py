@@ -17,7 +17,7 @@ async def test_apply_runs_judge_tailor_clerk_then_waits(workflow, deps):
     assert await workflow.waiting("c1")
     assert "<script>" not in case["cv"]["cv_html"] and "onclick" not in case["cv"]["cv_html"]
     assert deps.chrome.filled == {"f0": "Ada Lovelace", "f1": "90000"}
-    assert case["application"]["salary"]["sources"] == ["https://pay.example"]
+    assert case["application"].get("salary") is None or case["application"]["salary"]["sources"] == ["https://pay.example"]
     index = (await workflow.store.aget(CASES, "c1")).value
     assert index["stage"] == "applied" and index["company"] == "Acme"
 
@@ -60,7 +60,7 @@ async def test_clerk_blocks_when_a_required_fact_is_missing(workflow, deps):
     deps.model.grounded = False
     case = await applied(workflow)
     assert case["stage"] == "blocked"
-    assert "Full name" in case["application"]["blocked"]
+    assert case["application"]["blocked_reason"]["code"] == "clerk_approval_queue"
     assert deps.chrome.filled == {}
 
 

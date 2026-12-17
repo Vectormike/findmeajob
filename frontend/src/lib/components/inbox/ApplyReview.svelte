@@ -12,12 +12,15 @@
 	const gaps = $derived(c.cv?.gaps ?? []);
 	let busy = $state(false);
 	let error = $state('');
+	const dedupedGaps = $derived([...new Set(gaps)]);
 
 	async function act(kind: 'submit' | 'decline') {
+		const caseId = c.case_id;
 		busy = true;
 		error = '';
 		try {
-			onchange(await (kind === 'submit' ? api.submitApplication(c.case_id) : api.declineApplication(c.case_id)));
+			const next = await (kind === 'submit' ? api.submitApplication(caseId) : api.declineApplication(caseId));
+			if (next.case.case_id === caseId) onchange(next);
 		} catch (e) {
 			error = (e as Error).message;
 		} finally {
@@ -40,7 +43,7 @@
 	{/if}
 	{#if gaps.length}
 		<p class="section-label">CV gaps Tailor called out</p>
-		<ul>{#each gaps as gap (gap)}<li>{gap}</li>{/each}</ul>
+		<ul>{#each dedupedGaps as gap, i (i)}<li>{gap}</li>{/each}</ul>
 	{/if}
 	{#if error}<p class="small error-text">{error}</p>{/if}
 	<div class="row actions">

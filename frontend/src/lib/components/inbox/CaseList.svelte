@@ -29,11 +29,11 @@
 		{ key: 'debrief', label: 'Debrief', icon: CircleCheck }
 	];
 	const STAGES: Record<string, string[]> = {
-		needs_you: ['blocked'],
-		applied: ['applied'],
+		needs_you: ['blocked', 'tailored'],
+		applied: ['applied', 'waiting_employer'],
 		acknowledged: ['acknowledged', 'in_conversation'],
-		interview: ['interview'],
-		debrief: ['debriefed']
+		interview: ['interview', 'assessment'],
+		debrief: ['debriefed', 'rejected']
 	};
 	const shown = $derived(inbox.cases.filter((c) => filter === 'all' || STAGES[filter]?.includes(c.stage)));
 	const pinned = $derived(selectedCase && !inbox.cases.some((c) => c.key === selectedCase.key) ? selectedCase : null);

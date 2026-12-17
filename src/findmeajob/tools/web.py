@@ -10,6 +10,11 @@ PAGE_LIMIT = 15000
 HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; findmeajob personal job search)"}
 
 
+async def link_fetch(url: str, method: str = "HEAD") -> httpx.Response:
+    async with httpx.AsyncClient(headers=HEADERS, timeout=5, follow_redirects=True) as client:
+        return await client.request(method, url)
+
+
 async def fetch_page(url: str) -> dict[str, str]:
     async with httpx.AsyncClient(headers=HEADERS, timeout=30, follow_redirects=True) as client:
         response = await client.get(url)

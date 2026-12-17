@@ -1,9 +1,11 @@
 import re
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from findmeajob.link_health import LinkCheckResult, check_apply_link
 from findmeajob.tools.jobs.listing import normalize_region, place_terms
 
 STALE_POSTING_DAYS = 180
@@ -25,7 +27,7 @@ US_MARKERS = re.compile(r"\b(united states|u\.?s\.?a?\.?|america)\b", re.I)
 
 
 class VettingIssue(BaseModel):
-    kind: Literal["stale", "knockout", "apply_route", "warning"]
+    kind: Literal["stale", "knockout", "apply_route", "apply_link", "warning"]
     message: str
     detail: str = ""
 
@@ -83,8 +85,7 @@ def _candidate_places(profile: dict[str, Any]) -> set[str]:
 def _knockout_conflicts(text: str, profile: dict[str, Any]) -> list[VettingIssue]:
     issues: list[VettingIssue] = []
     candidate = _candidate_places(profile)
-    if not candidate:
-        return issues
+    geo_unknown = not candidate
     european = bool(EU_MARKERS.search(text)) and not bool(US_MARKERS.search(text))
     american = bool(US_MARKERS.search(text)) and not bool(EU_MARKERS.search(text))
     in_europe = any(
@@ -109,25 +110,33 @@ def _knockout_conflicts(text: str, profile: dict[str, Any]) -> list[VettingIssue
             continue
         snippet = text[max(0, match.start() - 40) : match.end() + 80].strip()
         conflict = False
-        if european and in_africa and not in_europe:
-            conflict = True
-        if american and in_africa and not in_us and "united states" in match.group(0).lower():
-            conflict = True
-        if "europe" in match.group(0).lower() and in_africa and not in_europe:
-            conflict = True
-        issues.append(
-            VettingIssue(
-                kind="knockout",
-                message=summary,
-                detail=snippet[:240],
+        if not geo_unknown:
+            if european and in_africa and not in_europe:
+                conflict = True
+            if american and in_africa and not in_us:
+                conflict = True
+            if "europe" in snippet.lower() and in_africa and not in_europe:
+                conflict = True
+            if ("united states" in snippet.lower() or " u.s" in snippet.lower()) and in_africa and not in_us:
+                conflict = True
+        auto_reject = "automatically reject" in match.group(0).lower()
+        if geo_unknown or conflict or auto_reject:
+            kind: Literal["knockout", "warning"] = (
+                "knockout" if (conflict or auto_reject) else "warning"
             )
-            if conflict or "automatically reject" in match.group(0).lower()
-            else VettingIssue(kind="warning", message=summary, detail=snippet[:240])
-        )
+            issues.append(VettingIssue(kind=kind, message=summary, detail=snippet[:240]))
+        else:
+            issues.append(VettingIssue(kind="warning", message=summary, detail=snippet[:240]))
     return issues
 
 
-def vet_posting(posting: dict[str, Any], profile: dict[str, Any], *, stale_days: int = STALE_POSTING_DAYS) -> VettingReport:
+async def vet_posting(
+    posting: dict[str, Any],
+    profile: dict[str, Any],
+    *,
+    stale_days: int = STALE_POSTING_DAYS,
+    link_fetch: Callable[[str, str], Awaitable[Any]] | None = None,
+) -> VettingReport:
     issues: list[VettingIssue] = []
     age = posting_age_days(posting.get("posted_at", ""))
     report = VettingReport(stale_days=age, posting_date=(posting.get("posted_at") or "")[:10])
@@ -150,5 +159,23 @@ def vet_posting(posting: dict[str, Any], profile: dict[str, Any], *, stale_days:
                 detail="Clerk may stop on the job board unless an employer link is found.",
             )
         )
+    else:
+        link = await check_apply_link(apply_url, link_fetch)
+        if link.status == "dead":
+            issues.append(
+                VettingIssue(
+                    kind="apply_link",
+                    message="Apply link looks dead.",
+                    detail=link.detail,
+                )
+            )
+        elif link.status == "blocked":
+            issues.append(
+                VettingIssue(
+                    kind="warning",
+                    message="Apply link may be bot-blocked over HTTP.",
+                    detail=link.detail,
+                )
+            )
     report.issues = issues
     return report

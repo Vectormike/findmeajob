@@ -24,7 +24,9 @@ def _apply_gate(state: CaseState) -> dict[str, Any]:
             "gaps": gaps,
         }
     )
-    if event["type"] == "decline":
+    if event["type"] in ("decline", "close"):
+        return {"event": event, "stage": "closed" if event["type"] == "close" else "declined"}
+    if event["type"] != "submit":
         return {"event": event, "stage": "declined"}
     return {"event": event}
 
@@ -62,7 +64,7 @@ def node(name: str, agent: Agent, deps: Deps) -> Callable[..., Awaitable[dict[st
         broker.publish("working", case_id=state["case_id"], agent=name)
         update = await agent(state, deps, store)
         merged: dict[str, Any] = {**state, **update}
-        for key in ("mail", "debriefs", "sent"):
+        for key in ("mail", "debriefs", "sent", "status_audit"):
             merged[key] = state.get(key, []) + update.get(key, [])
         await index_case(store, merged, name)
         return {**update, "last_agent": name}

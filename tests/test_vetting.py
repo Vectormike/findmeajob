@@ -1,5 +1,8 @@
 from datetime import UTC, date, datetime, timedelta
 
+import pytest
+
+from findmeajob.link_health import clear_link_cache
 from findmeajob.vetting import posting_age_days, vet_posting
 
 PROFILE_NG = {"location": "Lagos, Nigeria", "work_authorization": "Nigeria"}
@@ -11,17 +14,19 @@ def test_posting_age_counts_days_from_iso_date():
     assert posting_age_days(posted, today=today) == 200
 
 
-def test_stale_posting_is_flagged():
+@pytest.mark.asyncio
+async def test_stale_posting_is_flagged():
     old = (datetime.now(UTC).date() - timedelta(days=400)).isoformat()
-    report = vet_posting({"posted_at": old, "title": "Eng", "description": "Build APIs.", "url": "https://x"}, PROFILE_NG)
+    report = await vet_posting({"posted_at": old, "title": "Eng", "description": "Build APIs.", "url": "https://x"}, PROFILE_NG)
     assert any(issue.kind == "stale" for issue in report.issues)
 
 
-def test_europe_residence_knockout_surfaces_for_nigeria_profile():
+@pytest.mark.asyncio
+async def test_europe_residence_knockout_surfaces_for_nigeria_profile():
     text = (
         "Is your permanent residence in Europe? Candidates outside Europe are automatically rejected."
     )
-    report = vet_posting(
+    report = await vet_posting(
         {
             "posted_at": "2026-01-01",
             "title": "Backend Engineer",

@@ -53,8 +53,8 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
         "must_haves_covered": [*note.technical.covered, *note.behavioural.covered],
         "must_haves_missing": [*note.technical.missing, *note.behavioural.missing],
     }
-    vet = vet_posting(posting, profile).model_dump()
+    vet = (await vet_posting(posting, profile, link_fetch=deps.link_fetch)).model_dump()
     for issue in vet.get("issues", []):
-        if issue.get("kind") in ("stale", "knockout"):
+        if issue.get("kind") in ("stale", "knockout", "apply_link"):
             fit.setdefault("red_flags", []).append(issue["message"])
     return {"fit": fit, "vet": vet, "stage": "skipped" if note.recommendation == "skip" else "judged"}

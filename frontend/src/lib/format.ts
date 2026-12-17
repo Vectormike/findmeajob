@@ -37,6 +37,9 @@ const TONES: Record<string, string> = {
 	debriefed: 'amber',
 	feedback: 'amber',
 	blocked: 'red',
+	tailored: 'amber',
+	assessment: 'blue',
+	waiting_employer: 'gray',
 	rejected: 'red',
 	rejection: 'red',
 	error: 'red'

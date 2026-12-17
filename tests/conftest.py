@@ -53,6 +53,12 @@ def deps(tmp_path: Any) -> Deps:
 async def workflow(deps: Deps) -> Workflow:
     flow = Workflow(deps, InMemorySaver(), InMemoryStore())
     await write_profile(
-        flow.store, {"name": "Ada Lovelace", "email": "ada@example.com", "skills": ["Node.js", "Kafka"]}
+        flow.store,
+        {
+            "name": "Ada Lovelace",
+            "email": "ada@example.com",
+            "skills": ["Node.js", "Kafka"],
+            "form_facts": [{"question": "Expected salary", "answer": "90000", "job": ""}],
+        },
     )
     return flow

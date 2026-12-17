@@ -35,8 +35,12 @@ class Assignment(BaseModel):
     case_id: str
 
 
+class FactAnswer(FormFact):
+    field_id: str = ""
+
+
 class Facts(BaseModel):
-    facts: list[FormFact] = Field(min_length=1, max_length=20)
+    facts: list[FactAnswer] = Field(min_length=1, max_length=20)
 
 
 class LiveAction(BaseModel):
@@ -108,6 +112,13 @@ async def add_posting(request: Request, posting: NewPosting) -> dict[str, str]:
     return {"status": "running"}
 
 
+async def require_interrupt(request: Request, case_id: str, node: str) -> None:
+    workflow = workflow_of(request)
+    actual = await workflow.interrupt_node(case_id)
+    if actual != node:
+        raise HTTPException(409, f"this case isn't waiting for that action right now (on {actual or 'nothing'}).")
+
+
 async def act(request: Request, case_id: str, event: dict[str, Any]) -> dict[str, Any]:
     workflow = workflow_of(request)
     if not await workflow.resume(case_id, event):
@@ -122,11 +133,13 @@ async def approve(request: Request, case_id: str, approval: Approval) -> dict[st
 
 @router.post("/cases/{case_id}/submit")
 async def submit_application(request: Request, case_id: str) -> dict[str, Any]:
+    await require_interrupt(request, case_id, "apply_gate")
     return await act(request, case_id, {"type": "submit"})
 
 
 @router.post("/cases/{case_id}/decline")
 async def decline_application(request: Request, case_id: str) -> dict[str, Any]:
+    await require_interrupt(request, case_id, "apply_gate")
     return await act(request, case_id, {"type": "decline"})
 
 
@@ -165,8 +178,28 @@ async def add_facts(request: Request, case_id: str, facts: Facts) -> dict[str, s
     answered = {fact.question for fact in facts.facts}
     profile = await read_profile(workflow.store)
     kept = [f for f in profile["form_facts"] if not (f["question"] in answered and f["job"] == job)]
-    added = [{**fact.model_dump(), "job": job} for fact in facts.facts]
+    added = [{**fact.model_dump(exclude={"field_id"}), "job": job} for fact in facts.facts]
     await write_profile(workflow.store, {**profile, "form_facts": [*kept, *added]})
+    approved = {
+        fact.field_id: fact.answer
+        for fact in facts.facts
+        if fact.field_id.strip()
+    }
+    if approved:
+        case_state = await workflow.case(case_id)
+        application = {**(case_state.get("application") or {})}
+        merged = {**(application.get("approved_answers") or {}), **approved}
+        await workflow.merge_application(
+            case_id,
+            {
+                "approved_answers": merged,
+                "pending_approvals": [
+                    item
+                    for item in (application.get("pending_approvals") or [])
+                    if item.get("field_id") not in approved
+                ],
+            },
+        )
     return await retry_agent(request, case_id, "clerk")
 
 

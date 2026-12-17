@@ -4,6 +4,13 @@
 
 	let { caseId, questions }: { caseId: string; questions: MissingFact[] } = $props();
 	let answers = $state<Record<string, string>>({});
+	$effect(() => {
+		const seeded: Record<string, string> = {};
+		for (const item of questions) {
+			if (item.proposed && !answers[item.question]) seeded[item.question] = item.proposed;
+		}
+		if (Object.keys(seeded).length) answers = { ...seeded, ...answers };
+	});
 	let sending = $state(false);
 	let error = $state('');
 	const ready = $derived(questions.every((q) => answers[q.question]?.trim()));
@@ -17,7 +24,11 @@
 		if (sending || !ready) return;
 		sending = true;
 		error = '';
-		const facts = questions.map(({ question }) => ({ question, answer: answers[question].trim() }));
+		const facts = questions.map(({ question, field_id, proposed }) => ({
+			question,
+			answer: answers[question].trim() || proposed || '',
+			field_id: field_id || ''
+		}));
 		await api
 			.addFacts(caseId, facts)
 			.catch((e: Error) => (error = e.message))
@@ -27,8 +38,9 @@
 
 <form class="facts" onsubmit={send}>
 	<p class="row"><UserPen size={16} /> <b>Clerk needs {questions.length === 1 ? 'this' : 'these'} from you</b></p>
-	{#each questions as { question, options } (question)}
+	{#each questions as { question, options, proposed, field_id }, i (field_id || `${i}-${question}`)}
 		<label>{plain(question)}
+			{#if proposed}<span class="small faint">Proposed: {proposed}</span>{/if}
 			{#if options.length}
 				<select bind:value={answers[question]}>
 					<option value={undefined} disabled selected>Pick one</option>

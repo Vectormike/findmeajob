@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
 
@@ -8,16 +9,31 @@ from fastapi.testclient import TestClient
 from findmeajob.agents.courier import MailRead
 from findmeajob.config import Settings
 from findmeajob.events import broker
+from findmeajob.memory import write_profile
 from findmeajob.web.app import create_app
 from tests.conftest import FILTERS, POSTING
 from tests.fakes import message
 
+PROFILE_SEED = {
+    "name": "Ada Lovelace",
+    "email": "ada@example.com",
+    "skills": ["Node.js", "Kafka"],
+    "form_facts": [{"question": "Expected salary", "answer": "90000", "job": ""}],
+}
 
-def client(deps, tmp_path) -> TestClient:
+
+@contextmanager
+def client(deps, tmp_path):
     settings = Settings(
         _env_file=None, app_env="test", data_dir=tmp_path, readai_webhook_secret="s3cret", ui_dir=tmp_path / "none"
     )
-    return TestClient(create_app(settings, deps))
+    with TestClient(create_app(settings, deps)) as http:
+
+        async def seed() -> None:
+            await write_profile(http.app.state.workflow.store, PROFILE_SEED)
+
+        http.portal.call(seed)
+        yield http
 
 
 def test_api_lists_cases_and_details(deps, tmp_path):
@@ -109,7 +125,7 @@ def test_answering_what_clerk_missed_saves_it_and_reruns_clerk(deps, tmp_path):
         http.portal.call(workflow.resume, "c1", {"type": "submit"})
         case = http.get("/api/cases/c1").json()["case"]
         assert case["stage"] == "blocked"
-        assert case["application"]["missing"] == [{"question": "Full name", "options": []}]
+        assert case["application"]["pending_approvals"][0]["question"] == "Full name"
         assert http.get("/api/inbox").json()["counts"]["needs_you"] == 1
 
         deps.model.grounded = True
@@ -122,7 +138,10 @@ def test_answering_what_clerk_missed_saves_it_and_reruns_clerk(deps, tmp_path):
 
         assert http.get("/api/cases/c1").json()["case"]["stage"] == "applied"
         saved = http.get("/api/profile").json()["profile"]["form_facts"]
-        assert saved == [{"question": "Full name", "answer": "Ada Lovelace", "job": "Acme, Berlin"}]
+        assert any(
+            item["question"] == "Full name" and item["answer"] == "Ada Lovelace" and item["job"] == "Acme, Berlin"
+            for item in saved
+        )
         assert "Full name (asked by Acme, Berlin): Ada Lovelace" in deps.model.prompts[-1]
         assert http.post("/api/cases/c1/facts", json={"facts": []}).status_code == 422
 
