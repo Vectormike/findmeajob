@@ -4,7 +4,8 @@ from langgraph.store.base import BaseStore
 from pydantic import BaseModel, Field
 
 from findmeajob.agents.deps import Deps
-from findmeajob.llm import ask
+from findmeajob.llm import agent_ask
+from findmeajob.prompt_text import trim_text
 from findmeajob.memory import profile_context
 from findmeajob.state import CaseState, posting_text
 from findmeajob.tools.jobs.listing import html_to_text
@@ -57,14 +58,19 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
         InterviewResearch,
     )
     invite = state["mail"][-1] if state.get("mail") else {}
-    prep = await ask(
-        deps.model,
+    prep, usage = await agent_ask(
+        deps,
+        "brief",
         InterviewPrep,
         SYSTEM,
-        f"Research:\n{found.model_dump_json(indent=1)}\n\nInvite:\n{invite.get('body', '')}\n\n"
-        f"Posting:\n{posting_text(posting)}\n\nTailored CV:\n{html_to_text(state['cv']['cv_html'])}\n\n"
+        f"Research:\n{found.model_dump_json(indent=1)}\n\nInvite:\n{trim_text(invite.get('body', ''), 2_000)}\n\n"
+        f"Posting:\n{posting_text(posting)}\n\nTailored CV:\n{trim_text(html_to_text(state['cv']['cv_html']), 4_000)}\n\n"
         f"Profile:\n{await profile_context(store)}",
+        case_id=state["case_id"],
     )
     result = prep.model_dump()
     result["questions"] = tell_me_first(result["questions"])
-    return {"brief": {"research": found.model_dump(), **result, "interview_time": invite.get("interview_time", "")}}
+    return {
+        "brief": {"research": found.model_dump(), **result, "interview_time": invite.get("interview_time", "")},
+        "llm_usage": [usage],
+    }

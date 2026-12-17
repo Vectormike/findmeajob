@@ -6,9 +6,10 @@ from langgraph.store.base import BaseStore
 from pydantic import BaseModel, Field
 
 from findmeajob.agents.deps import Deps
-from findmeajob.clerk_queue import approved_value, profile_answer
-from findmeajob.llm import LOW_EFFORT, ask
+from findmeajob.clerk_queue import approved_value, candidate_fact, profile_answer
+from findmeajob.llm import agent_ask, usage_record_short_circuit
 from findmeajob.memory import profile_context, read_profile
+from findmeajob.prompt_text import compact_fields, trim_posting_description, trim_text
 from findmeajob.state import CaseState, posting_text
 from findmeajob.tools.jobs.listing import html_to_text
 
@@ -51,6 +52,49 @@ class FormAnswers(BaseModel):
     answers: list[FieldAnswer]
 
 
+def _deterministic_answers(
+    fields: list[dict[str, Any]], profile: dict[str, Any], application: dict[str, Any]
+) -> list[dict[str, Any]]:
+    answers: list[dict[str, Any]] = []
+    for field in fields:
+        if field.get("type") == "file":
+            continue
+        field_id = field["id"]
+        label = field.get("label") or ""
+        approved = approved_value(application, field_id)
+        value = approved or profile_answer(profile, label) or candidate_fact(profile, label)
+        if not value or SALARY_FIELD.search(label):
+            continue
+        source: Literal["profile", "approved"] = "approved" if approved else "profile"
+        answers.append({"field_id": field_id, "value": value, "source": source, "grounded": True})
+    return answers
+
+
+def _fields_for_llm(
+    fields: list[dict[str, Any]], profile: dict[str, Any], application: dict[str, Any]
+) -> list[dict[str, Any]]:
+    need: list[dict[str, Any]] = []
+    for field in fields:
+        if field.get("type") == "file":
+            continue
+        field_id = field["id"]
+        label = field.get("label") or ""
+        if approved_value(application, field_id):
+            continue
+        if SALARY_FIELD.search(label):
+            need.append(field)
+            continue
+        if profile_answer(profile, label):
+            continue
+        if field.get("type") in ("select", "radio", "combobox") or field.get("options"):
+            need.append(field)
+            continue
+        if candidate_fact(profile, label):
+            continue
+        need.append(field)
+    return need
+
+
 async def salary_range(deps: Deps, state: CaseState) -> SalaryRange:
     posting = state["posting"]
     filters = state.get("filters", {})
@@ -70,26 +114,33 @@ async def answer_fields(
     fields: list[dict[str, Any]],
     salary: SalaryRange | None = None,
     errors: list[str] | None = None,
-) -> tuple[list[dict[str, Any]], SalaryRange | None]:
+) -> tuple[list[dict[str, Any]], SalaryRange | None, list[dict[str, Any]]]:
     application = state.get("application") or {}
     profile = await read_profile(store)
-    approved_lines = [
-        f"- {field['id']}: {approved_value(application, field['id'])}"
-        for field in fields
-        if approved_value(application, field["id"])
-    ]
-    saved_lines = [
-        f"- {field.get('label')}: {profile_answer(profile, field.get('label') or '')}"
-        for field in fields
-        if profile_answer(profile, field.get("label") or "")
-    ]
+    case_id = state.get("case_id", "")
+    deterministic = _deterministic_answers(fields, profile, application)
+    to_answer = _fields_for_llm(fields, profile, application)
+    usage_records: list[dict[str, Any]] = []
+    if not to_answer and not errors:
+        usage_records.append(usage_record_short_circuit("clerk", "deterministic_fields"))
+        return deterministic, salary, usage_records
+    posting = state["posting"]
+    trimmed_posting = posting_text(
+        {
+            **posting,
+            "description": trim_posting_description(posting.get("description", "") or ""),
+        }
+    )
+    cv_snippet = trim_text(html_to_text(state["cv"]["cv_html"]), 4_000)
     user = (
-        f"Form fields:\n{json.dumps(fields, indent=1)}\n\nProfile:\n{await profile_context(store)}\n\n"
-        f"Tailored CV:\n{html_to_text(state['cv']['cv_html'])}\n\nPosting:\n{posting_text(state['posting'])}\n\n"
-        f"Approved answers for this case:\n{json.dumps(approved_lines) or 'none'}\n\n"
-        f"Saved answers:\n{json.dumps(saved_lines) or 'none'}\n\n"
+        f"Form fields:\n{json.dumps(compact_fields(to_answer), indent=1)}\n\nProfile:\n{await profile_context(store)}\n\n"
+        f"Tailored CV:\n{cv_snippet}\n\nPosting:\n{trimmed_posting}\n\n"
         f"Industry salary (proposal only, not approved): {salary.model_dump_json() if salary else 'none'}\n\n"
         f"Validation errors to correct: {json.dumps(errors or [])}"
     )
-    answers = await ask(deps.model, FormAnswers, SYSTEM, user, LOW_EFFORT)
-    return [a.model_dump() for a in answers.answers], salary
+    answers, usage = await agent_ask(deps, "clerk", FormAnswers, SYSTEM, user, case_id=case_id)
+    usage_records.append(usage)
+    merged = {a["field_id"]: a for a in deterministic}
+    for answer in answers.answers:
+        merged[answer.field_id] = answer.model_dump()
+    return list(merged.values()), salary, usage_records

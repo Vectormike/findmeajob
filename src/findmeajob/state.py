@@ -38,12 +38,16 @@ class CaseState(TypedDict, total=False):
     draft: dict[str, Any] | None
     sent: Annotated[list[dict[str, Any]], operator.add]
     status_audit: Annotated[list[dict[str, Any]], operator.add]
+    llm_usage: Annotated[list[dict[str, Any]], operator.add]
 
 
 def posting_text(posting: dict[str, Any]) -> str:
+    from findmeajob.prompt_text import trim_posting_description
+
+    description = trim_posting_description(posting.get("description", "") or "")
     return (
         f"Title: {posting.get('title', '')}\nCompany: {posting.get('company', '')}\n"
         f"Location: {posting.get('location', '')}\nSalary: {posting.get('salary') or 'not stated'}\n"
         f"Posted: {posting.get('posted_at') or 'unknown'}\nURL: {posting.get('url', '')}\n\n"
-        f"{posting.get('description', '')}"
+        f"{description}"
     )

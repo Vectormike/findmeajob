@@ -179,3 +179,12 @@ async def vet_posting(
             )
     report.issues = issues
     return report
+
+
+def hard_skip_before_judge(report: VettingReport) -> str | None:
+    if report.knockouts:
+        return report.knockouts[0].message
+    for issue in report.issues:
+        if issue.kind in ("stale", "apply_link", "apply_route"):
+            return issue.message
+    return None

@@ -6,7 +6,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from findmeajob.events import broker
-from findmeajob.llm import ask
+from findmeajob.llm import agent_ask
+from findmeajob.prompt_text import PAGE_TEXT_LIMIT, trim_text
 from findmeajob.memory import CASES, index_case, is_skipped, list_values, now, read_profile, set_status
 from findmeajob.tools.jobs import search_job_batches
 from findmeajob.tools.jobs.listing import Listing
@@ -142,12 +143,13 @@ async def run(
 
 async def add_link(workflow: Workflow, url: str) -> str:
     page = await workflow.deps.fetch_page(url)
-    posting = await ask(
-        workflow.deps.model,
+    posting, _usage = await agent_ask(
+        workflow.deps,
+        "scout_extract",
         Posting,
         "Extract the job posting from this page. Copy the description text as written. "
         "Use an empty string for anything the page does not state.",
-        f"URL: {url}\nTitle: {page['title']}\n\n{page['text']}",
+        f"URL: {url}\nTitle: {page['title']}\n\n{trim_text(page.get('text', ''), PAGE_TEXT_LIMIT)}",
     )
     case_id = case_id_for(url)
     if not await workflow.store.aget(CASES, case_id):

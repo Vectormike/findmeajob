@@ -14,7 +14,6 @@ from findmeajob.clerk_queue import (
     saved_form_answer,
 )
 from findmeajob.events import broker
-from findmeajob.llm import LOW_EFFORT, ask
 from findmeajob.memory import now, profile_context, read_profile, set_status
 from findmeajob.state import CaseState, posting_text
 from findmeajob.tools.browser import Blocked
@@ -105,6 +104,7 @@ async def save_proof(session: Any, deps: Deps, case_id: str, confirmation: dict[
 
 async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
     case_id = state["case_id"]
+    llm_usage: list[dict[str, Any]] = []
     prior = state.get("application") or {}
     if prior.get("confirmation") and not prior.get("blocked"):
         case_log(case_id, "clerk", "idempotent_skip", url=prior.get("url", ""))
@@ -176,15 +176,19 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
                         if needs_salary:
                             salary = await salary_range(deps, state)
                             salary_payload = salary.model_dump()
-                        answers, salary = await answer_fields(
+                        answers, salary, step_usage = await answer_fields(
                             deps, store, state, fields, salary if needs_salary else None, validation_errors
                         )
+                        llm_usage.extend(step_usage)
                         pending = build_pending(
                             fields, answers, profile, posting, application, salary_proposal=salary_payload
                         )
                         if pending:
                             application.update(fields=all_fields, answers=all_answers, steps=steps, salary=salary_payload)
-                            return pause_for_approvals(application, pending, step_number=step_number, fields=fields)
+                            return {
+                                **pause_for_approvals(application, pending, step_number=step_number, fields=fields),
+                                "llm_usage": llm_usage,
+                            }
                         proven = merge_fill_values(fields, answers, profile, application)
                         if not proven and fields:
                             reason = blocked(
@@ -282,4 +286,4 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
     case_log(case_id, "clerk", "done", url=url)
     application.pop("blocked", None)
     application.pop("blocked_reason", None)
-    return {"application": application, "stage": "applied"}
+    return {"application": application, "stage": "applied", "llm_usage": llm_usage}

@@ -2,8 +2,9 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from findmeajob.llm import ask
+from findmeajob.llm import agent_ask, ask
 from findmeajob.memory import Story, is_skipped
+from findmeajob.prompt_text import CV_TEXT_LIMIT, trim_text
 
 SYSTEM = (
     "Copy facts from a CV into the fields. Use only words that appear in the CV. "
@@ -44,5 +45,11 @@ def merge_facts(profile: dict[str, Any], facts: CvFacts) -> dict[str, Any]:
     return merged
 
 
-async def read_cv(model: Any, text: str) -> CvFacts:
-    return await ask(model, CvFacts, SYSTEM, text)
+async def read_cv(model_or_deps: Any, text: str) -> CvFacts:
+    trimmed = trim_text(text, CV_TEXT_LIMIT)
+    from findmeajob.agents.deps import Deps
+
+    if isinstance(model_or_deps, Deps):
+        facts, _usage = await agent_ask(model_or_deps, "cv_extract", CvFacts, SYSTEM, trimmed)
+        return facts
+    return await ask(model_or_deps, CvFacts, SYSTEM, trimmed, reasoning_effort="low")

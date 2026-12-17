@@ -5,8 +5,10 @@ from pydantic import BaseModel
 
 from findmeajob.agents.deps import Deps
 from findmeajob.audit import case_log
-from findmeajob.llm import ask
+from findmeajob.courier_rules import classify_mail_heuristic
+from findmeajob.llm import agent_ask, usage_record_short_circuit
 from findmeajob.memory import now
+from findmeajob.prompt_text import trim_text
 from findmeajob.state import CaseState
 from findmeajob.status_flow import audit_entry, transition_stage
 
@@ -47,17 +49,28 @@ class MailRead(BaseModel):
 
 async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
     message = state["event"]["message"]
-    read = await ask(
-        deps.model,
-        MailRead,
-        SYSTEM,
-        f"Application: {state['posting'].get('title')} at {state['posting'].get('company')}\n\n"
-        f"From: {message['from']}\nSubject: {message['subject']}\nDate: {message['date']}\n\n{message['body']}",
-    )
+    case_id = state["case_id"]
+    body = trim_text(message.get("body", ""), 4_000)
+    heuristic = classify_mail_heuristic(message.get("subject", ""), body)
+    usage: list[dict[str, Any]] = []
+    if heuristic:
+        read = MailRead(**heuristic)
+        usage.append(usage_record_short_circuit("courier", "heuristic"))
+    else:
+        read, record = await agent_ask(
+            deps,
+            "courier",
+            MailRead,
+            SYSTEM,
+            f"Application: {state['posting'].get('title')} at {state['posting'].get('company')}\n\n"
+            f"From: {message['from']}\nSubject: {message['subject']}\nDate: {message['date']}\n\n{body}",
+            case_id=case_id,
+        )
+        usage.append(record)
     current = state.get("stage", "")
     target = transition_stage(current, read.category, needs_answer=read.needs_answer)
     mail_item = {**message, **read.model_dump()}
-    update: dict[str, Any] = {"mail": [mail_item]}
+    update: dict[str, Any] = {"mail": [mail_item], "llm_usage": usage}
     if target:
         update["stage"] = target
         update["status_audit"] = [
@@ -71,7 +84,7 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
             )
         ]
         case_log(
-            state["case_id"],
+            case_id,
             "courier",
             "stage_transition",
             from_stage=current,
@@ -80,7 +93,7 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
         )
     else:
         case_log(
-            state["case_id"],
+            case_id,
             "courier",
             "stage_unchanged",
             stage=current,

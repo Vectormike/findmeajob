@@ -64,7 +64,7 @@ def node(name: str, agent: Agent, deps: Deps) -> Callable[..., Awaitable[dict[st
         broker.publish("working", case_id=state["case_id"], agent=name)
         update = await agent(state, deps, store)
         merged: dict[str, Any] = {**state, **update}
-        for key in ("mail", "debriefs", "sent", "status_audit"):
+        for key in ("mail", "debriefs", "sent", "status_audit", "llm_usage"):
             merged[key] = state.get(key, []) + update.get(key, [])
         await index_case(store, merged, name)
         return {**update, "last_agent": name}

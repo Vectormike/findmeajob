@@ -1,4 +1,3 @@
-import asyncio
 import re
 from typing import Any, Literal
 
@@ -7,11 +6,9 @@ from langgraph.store.base import BaseStore
 from pydantic import BaseModel, Field
 
 from findmeajob.agents.deps import Deps
-from findmeajob.llm import LOW_EFFORT, ask
+from findmeajob.llm import agent_ask
 from findmeajob.memory import profile_context
 from findmeajob.state import CaseState, posting_text
-
-PASS_TIMEOUT_SECONDS = 180
 
 SYSTEM = (
     "You are Tailor. You write a CV for one job so it passes the employer's ATS and reads well to a recruiter. "
@@ -204,10 +201,7 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
         f"{fit_brief(state.get('fit') or {})}\n\n"
         f"Posting:\n{focused_posting(state['posting'])}"
     )
-    cv = await asyncio.wait_for(
-        ask(deps.model, TailoredCv, SYSTEM, context, LOW_EFFORT),
-        timeout=PASS_TIMEOUT_SECONDS,
-    )
+    cv, usage = await agent_ask(deps, "tailor", TailoredCv, SYSTEM, context, case_id=state["case_id"])
     html = PAGE.format(body=set_skills(clean_html(cv.cv_html), cv.role_skills))
     unproven = [s.term for s in cv.role_skills if s.evidence.strip().lower().startswith("not on cv")]
     gaps = [*cv.gaps, *(term for term in unproven if term.lower() not in {gap.lower() for gap in cv.gaps})]
@@ -215,4 +209,4 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
     if deps.chrome:
         pdf = await deps.chrome.render_pdf(html, deps.data_dir / "cvs" / f"{state['case_id']}.pdf")
         result["pdf"] = str(pdf)
-    return {"cv": result, "stage": "tailored"}
+    return {"cv": result, "stage": "tailored", "llm_usage": [usage]}

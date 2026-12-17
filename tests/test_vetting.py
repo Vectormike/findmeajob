@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from findmeajob.link_health import clear_link_cache
-from findmeajob.vetting import posting_age_days, vet_posting
+from findmeajob.vetting import hard_skip_before_judge, posting_age_days, vet_posting
 
 PROFILE_NG = {"location": "Lagos, Nigeria", "work_authorization": "Nigeria"}
 
@@ -38,3 +38,11 @@ async def test_europe_residence_knockout_surfaces_for_nigeria_profile():
     )
     assert report.knockouts
     assert "Europe" in report.knockouts[0].detail or report.knockouts[0].message
+    assert hard_skip_before_judge(report)
+
+
+def test_hard_skip_ignores_warnings_only():
+    from findmeajob.vetting import VettingIssue, VettingReport
+
+    report = VettingReport(issues=[VettingIssue(kind="warning", message="Maybe blocked", detail="")])
+    assert hard_skip_before_judge(report) is None

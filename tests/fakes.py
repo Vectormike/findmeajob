@@ -21,6 +21,8 @@ FIELDS = [
 
 
 class FakeModel:
+    _is_fake = True
+
     def __init__(self) -> None:
         self.recommendation = "apply"
         self.mail = MailRead(category="acknowledgment", summary="Received", needs_answer=False, has_feedback=False)

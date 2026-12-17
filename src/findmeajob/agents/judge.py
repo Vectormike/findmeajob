@@ -4,10 +4,10 @@ from langgraph.store.base import BaseStore
 from pydantic import BaseModel, Field
 
 from findmeajob.agents.deps import Deps
-from findmeajob.llm import ask
+from findmeajob.llm import agent_ask, usage_record_short_circuit
 from findmeajob.memory import is_skipped, profile_context, read_profile
 from findmeajob.state import CaseState, posting_text
-from findmeajob.vetting import vet_posting
+from findmeajob.vetting import hard_skip_before_judge, vet_posting
 
 SYSTEM = (
     "You are Judge. You decide whether a job seeker should apply to a posting, from their profile and master CV. "
@@ -39,22 +39,43 @@ class FitNote(BaseModel):
 async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
     posting = state["posting"]
     profile = await read_profile(store)
+    case_id = state["case_id"]
     if is_skipped(posting.get("company", ""), profile["skip_companies"]):
         note = {"recommendation": "skip", "reason": "The company is on your skip list.", "red_flags": []}
-        return {"fit": note, "stage": "skipped"}
-    note = await ask(
-        deps.model,
+        return {
+            "fit": note,
+            "stage": "skipped",
+            "llm_usage": [usage_record_short_circuit("judge", "skip_company")],
+        }
+    vet_report = await vet_posting(posting, profile, link_fetch=deps.link_fetch)
+    vet = vet_report.model_dump()
+    skip_reason = hard_skip_before_judge(vet_report)
+    if skip_reason:
+        fit = {
+            "recommendation": "skip",
+            "reason": skip_reason,
+            "red_flags": [issue["message"] for issue in vet.get("issues", []) if issue.get("kind") != "warning"],
+        }
+        return {
+            "fit": fit,
+            "vet": vet,
+            "stage": "skipped",
+            "llm_usage": [usage_record_short_circuit("judge", "hard_vet")],
+        }
+    note, usage = await agent_ask(
+        deps,
+        "judge",
         FitNote,
         SYSTEM,
         f"Profile:\n{await profile_context(store)}\n\nPosting:\n{posting_text(posting)}",
+        case_id=case_id,
     )
     fit = {
         **note.model_dump(),
         "must_haves_covered": [*note.technical.covered, *note.behavioural.covered],
         "must_haves_missing": [*note.technical.missing, *note.behavioural.missing],
     }
-    vet = (await vet_posting(posting, profile, link_fetch=deps.link_fetch)).model_dump()
     for issue in vet.get("issues", []):
         if issue.get("kind") in ("stale", "knockout", "apply_link"):
             fit.setdefault("red_flags", []).append(issue["message"])
-    return {"fit": fit, "vet": vet, "stage": "skipped" if note.recommendation == "skip" else "judged"}
+    return {"fit": fit, "vet": vet, "stage": "skipped" if note.recommendation == "skip" else "judged", "llm_usage": [usage]}

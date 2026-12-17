@@ -6,7 +6,8 @@ from pydantic import BaseModel
 
 from findmeajob.agents.deps import Deps
 from findmeajob.events import broker
-from findmeajob.llm import ask
+from findmeajob.llm import agent_ask
+from findmeajob.prompt_text import trim_text
 from findmeajob.memory import LESSONS, list_values
 from findmeajob.state import CaseState
 
@@ -40,11 +41,14 @@ def manage_tool(store: BaseStore) -> Any:
 async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
     debrief = state["debriefs"][-1]
     existing = [entry["content"]["text"] for entry in await list_values(store, LESSONS)]
-    found = await ask(
-        deps.model,
+    found, usage = await agent_ask(
+        deps,
+        "archivist",
         Proposals,
         SYSTEM,
-        f"Debrief:\n{debrief}\n\nExisting entries:\n" + ("\n".join(f"- {text}" for text in existing) or "- none"),
+        f"Debrief:\n{trim_text(str(debrief), 4_000)}\n\nExisting entries:\n"
+        + ("\n".join(f"- {text}" for text in existing) or "- none"),
+        case_id=state["case_id"],
     )
     tool = manage_tool(store)
     for proposal in found.proposals:
@@ -52,7 +56,7 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
         await tool.ainvoke({"action": "create", "content": memory})
     if found.proposals:
         broker.publish("profile", proposals=len(found.proposals))
-    return {}
+    return {"llm_usage": [usage]}
 
 
 def route(state: CaseState) -> str:
