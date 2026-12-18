@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Vectormike/findmeajob/actions/workflows/ci.yml/badge.svg)](https://github.com/Vectormike/findmeajob/actions/workflows/ci.yml)
 
-**findmeajob** is a multi-agent job search workflow I built to explore applied LLM systems end to end: Scout sweeps public boards and employer sites, and a LangGraph case graph runs Judge → Tailor → your apply approval → Clerk on each posting. Judge also runs deterministic pre-apply checks (stale postings, knockout language). Clerk may pause for a captcha handoff and saves submission proof (confirmation URL, answers audit trail, screenshot). The case then waits for Gmail traffic, interview notes, or decisions on Chaser drafts; Chaser drafts require approval before sending. A SvelteKit dashboard (served by FastAPI) is the control plane—filters, inbox, approvals, and per-agent retries. Grok (xAI) powers structured agent calls; Playwright drives real application forms when Clerk applies.
+**findmeajob** is a multi-agent job search workflow I built to explore applied LLM systems end to end: Scout sweeps boards (including LinkedIn and optional Hirify), deduplicates roles, and classifies each **apply route**. A LangGraph case graph runs Judge → Tailor → your **apply gate** → **Mailer** (email) or **Clerk** (browser / LinkedIn Easy Apply / Google Forms). After a successful apply, the case **waits** for Gmail (Courier), interview notes, and Chaser drafts you approve before send. A SvelteKit dashboard (served by FastAPI) is the control plane—filters, inbox, approvals, captcha handoff, and per-agent retries. Grok (xAI) powers structured agent calls; Playwright drives Clerk’s browser work.
 
 <!-- Demo video: paste a link here when you record a walkthrough -->
 
@@ -23,36 +23,37 @@ Scout lives **outside** the LangGraph graph: it searches job sources, deduplicat
 | **Chaser** | Drafts replies and thank-yous |
 | **Archivist** | Proposes profile lessons after a debrief |
 
-After Clerk marks a case **applied**, the graph hits a **`wait`** node implemented with LangGraph **`interrupt`**. The case resumes only when you (or integrations) send an event—new mail, meeting notes, approve/discard on Chaser’s draft, or close. Approved Chaser drafts go through **outbox**, which sends via Gmail.
+### End-to-end workflow
+
+Scout runs **outside** the graph; everything after `Workflow.start()` is LangGraph. **`wait`** and **`apply_gate`** use LangGraph **`interrupt`**—the dashboard (or API) resumes the case with submit/decline/close, mail, notes, or draft approve/discard.
 
 ```mermaid
 flowchart TD
-    SC[Scout opens case] --> J[Judge]
-    J -->|skip| END1([End])
-    J -->|apply / stretch| T[Tailor]
-    T --> G{{apply gate — you approve submit}}
-    G -->|decline| END0([End])
-    G -->|submit| R{apply route}
-    R -->|browser / LinkedIn / form| C[Clerk]
-    R -->|email| M[Mailer]
-    M -->|applied| W
-    C -->|not applied| END2([End])
-    C -->|applied| W{{wait — human / mail / notes}}
-    W -->|mail| CO[Courier]
-    CO -->|route| B[Brief]
-    CO -->|route| CR[Critic]
-    CO -->|route| CH[Chaser]
-    B --> W
-    CR --> AR[Archivist]
-    AR -->|route| CH
-    AR --> W
-    CH --> W
-    W -->|approve or discard| OB[outbox]
-    OB --> W
-    W -->|close| END3([Closed])
+    S[Scout: find, dedupe & classify route] --> J[Judge: vet_posting + fit score]
+    J -->|Hard knockout / skip| X[Closed / Skipped]
+    J -->|Pass| T[Tailor: custom CV + skill gaps]
+    T --> G{Apply Gate: you review}
+    G -->|Decline| D[Declined]
+    G -->|Submit, email route| M[Mailer: Gmail + CV PDF]
+    G -->|Submit, web route| C[Clerk: ATS / LinkedIn / Forms]
+    C -->|Salary, essay, ID, auth, captcha| Q[Pending approvals / handoff]
+    Q -->|You answer / resume| C
+    M --> W[Wait + Courier: watch Gmail]
+    C --> W
+    W --> F[Chaser drafts / Brief / Archivist]
 ```
 
-**Human-in-the-loop** (via dashboard APIs): approve or edit Chaser drafts before send; discard drafts; solve Clerk captchas in a live browser handoff; assign unmatched mail to a case; retry or re-run specific agents on a stuck case; accept or dismiss Archivist memory suggestions.
+| Stage | What happens (matches `graph.py` + agents) |
+| --- | --- |
+| **Scout** | Fetches from configured sources (arbeitnow, remotive, remoteok, jobicy, myjobmag, LinkedIn guest search, optional The Muse / Hirify). Merges duplicates across the sweep, prefers direct ATS apply URLs, enriches each posting with `apply_route` (`browser`, `email`, `linkedin_easy_apply`, `google_forms`). Opens one case per new role. |
+| **Judge** | Deterministic **`vet_posting`** (stale listing, knockout language, dead apply links) can hard-skip before the LLM runs. Fit note: **apply**, **stretch**, or **skip**; **skip** ends the graph. |
+| **Tailor** | Job-specific CV (HTML + PDF) and **`gaps`** surfaced at the gate. |
+| **Apply gate** | Interrupt after Tailor: you **submit**, **decline**, or **close** the case (decline and close both end before Mailer/Clerk). Only **submit** continues. Routing uses `posting.apply_route`: **email** → Mailer; otherwise → Clerk. |
+| **Mailer** | Drafts a grounded application email, sends via Gmail with the tailored CV PDF, records confirmation (and an outbound idempotency record so retries do not double-send). On success → **wait**. |
+| **Clerk** | Playwright on `CHROME_PROFILE_DIR`: Greenhouse/Lever/Ashby/Workday/generic ATS, LinkedIn Easy Apply, Google Forms. **`pending_approvals`** for salary, essays, sensitive fields, and ungrounded answers; live handoff for captcha / Google sign-in / LinkedIn auth. **`blocked_reason`** codes when stuck. Retry Clerk (or save profile facts) from the inbox. Success → **wait**; blocked stays **blocked** until retry—not **wait**. |
+| **Wait + Courier** | Interrupt until mail, meeting notes, or a decision on a Chaser draft. **Courier** (Gmail poll) classifies inbound mail onto the case and routes to **Brief** (interview prep), **Critic** (+ **Archivist** after notes), or **Chaser** (reply/thank-you drafts). Approved Chaser drafts go through **outbox** (Gmail send). |
+
+**Human-in-the-loop** (dashboard): apply-gate submit/decline; Clerk captcha/login handoff and approval-queue answers; Chaser draft approve/discard; assign unmatched mail; retry agents; Archivist lesson accept/dismiss.
 
 Persistence: **PostgreSQL** stores LangGraph checkpoint and store data in `dev` / `prod` (`APP_ENV=test` uses in-memory storage for tests).
 
@@ -135,7 +136,7 @@ Pick region, career, and arrangement, then sweep. Scout lists jobs with Judge’
 
 ### Inbox
 
-Per-case thread: Scout → Judge → Tailor → Clerk, then mail and debrief as the case progresses.
+Per-case thread: Scout → Judge → Tailor → gate → Mailer or Clerk, then mail and debrief as the case progresses.
 
 ![Inbox for an applied case](docs/screenshots/inbox.png)
 
