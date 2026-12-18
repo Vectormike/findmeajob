@@ -10,6 +10,7 @@ from langgraph.store.memory import InMemoryStore
 from langgraph.store.postgres.aio import AsyncPostgresStore
 from pydantic import BaseModel, Field
 
+from findmeajob.blocked import index_blocked
 from findmeajob.config import Settings
 from findmeajob.events import broker
 
@@ -147,6 +148,7 @@ async def index_case(store: BaseStore, state: dict[str, Any], agent: str) -> Non
             "threads": sorted({m["thread_id"] for m in mail if m.get("thread_id")}),
             "contacts": sorted({m["from_email"] for m in mail if m.get("from_email")}),
             "updated_at": now(),
+            **index_blocked(state.get("application")),
         },
     )
     broker.publish("case", case_id=state["case_id"], agent=agent, stage=state.get("stage", ""))

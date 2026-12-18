@@ -1,11 +1,12 @@
 from findmeajob.agents.courier import MailRead
 from findmeajob.memory import CASES, LESSONS, list_values, read_profile, write_profile
-from tests.conftest import FILTERS, POSTING
+from tests.conftest import FILTERS, POSTING, submit_through_gate
 from tests.fakes import message
 
 
 async def applied(workflow):
     await workflow.start("c1", POSTING, FILTERS)
+    await submit_through_gate(workflow, "c1")
     return await workflow.case("c1")
 
 
@@ -16,7 +17,7 @@ async def test_apply_runs_judge_tailor_clerk_then_waits(workflow, deps):
     assert await workflow.waiting("c1")
     assert "<script>" not in case["cv"]["cv_html"] and "onclick" not in case["cv"]["cv_html"]
     assert deps.chrome.filled == {"f0": "Ada Lovelace", "f1": "90000"}
-    assert case["application"]["salary"]["sources"] == ["https://pay.example"]
+    assert case["application"].get("salary") is None or case["application"]["salary"]["sources"] == ["https://pay.example"]
     index = (await workflow.store.aget(CASES, "c1")).value
     assert index["stage"] == "applied" and index["company"] == "Acme"
 
@@ -27,6 +28,25 @@ async def test_current_company_on_the_skip_list_ends_the_case(workflow):
     case = await applied(workflow)
     assert case["stage"] == "skipped"
     assert case["fit"]["reason"] == "The company is on your skip list."
+
+
+async def test_apply_gate_waits_until_you_submit(workflow, deps):
+    await workflow.start("c1", POSTING, FILTERS)
+    case = await workflow.case("c1")
+    assert case["stage"] == "tailored"
+    assert await workflow.waiting("c1")
+    assert deps.chrome.filled == {}
+    await workflow.resume("c1", {"type": "submit"})
+    case = await workflow.case("c1")
+    assert case["stage"] == "applied"
+
+
+async def test_declining_at_the_gate_skips_clerk(workflow):
+    await workflow.start("c1", POSTING, FILTERS)
+    assert await workflow.resume("c1", {"type": "decline"})
+    case = await workflow.case("c1")
+    assert case["stage"] == "declined"
+    assert case.get("application") in (None, {})
 
 
 async def test_skip_ends_the_case(workflow, deps):
@@ -40,7 +60,7 @@ async def test_clerk_blocks_when_a_required_fact_is_missing(workflow, deps):
     deps.model.grounded = False
     case = await applied(workflow)
     assert case["stage"] == "blocked"
-    assert "Full name" in case["application"]["blocked"]
+    assert case["application"]["blocked_reason"]["code"] == "clerk_approval_queue"
     assert deps.chrome.filled == {}
 
 

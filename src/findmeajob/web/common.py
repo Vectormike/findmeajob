@@ -14,7 +14,7 @@ AGENTS = {
     "scout": "Sweeps job boards for your region, skill, and arrangement and opens a case per new vacancy.",
     "judge": "Writes a fit note and decides apply, stretch, or skip.",
     "tailor": "Writes a CV for the job's requirements from your master CV and profile.",
-    "clerk": "Fills the application form in Chrome, answers every question, and submits.",
+    "clerk": "Fills and submits the application in Chrome after you approve Tailor's CV.",
     "courier": "Reads Gmail, files each email on its case, and routes it.",
     "brief": "Researches the interview and answers the likely questions.",
     "critic": "Debriefs from meeting notes or feedback: what landed and what could be better.",

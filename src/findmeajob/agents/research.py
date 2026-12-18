@@ -16,6 +16,7 @@ RESEARCH_PROMPT = (
 async def research[T: BaseModel](model: Any, task: str, schema: type[T]) -> T:
     if model is None:
         raise RuntimeError(NO_KEY)
-    agent = create_agent(model, tools=[search_web, read_page], system_prompt=RESEARCH_PROMPT, response_format=schema)
+    routed = model.model_copy(update={"reasoning_effort": "low"}) if hasattr(model, "model_copy") else model
+    agent = create_agent(routed, tools=[search_web, read_page], system_prompt=RESEARCH_PROMPT, response_format=schema)
     result = await agent.ainvoke({"messages": [("human", task)]}, {"recursion_limit": 40})
     return result["structured_response"]

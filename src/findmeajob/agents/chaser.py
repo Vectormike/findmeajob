@@ -4,7 +4,8 @@ from langgraph.store.base import BaseStore
 from pydantic import BaseModel
 
 from findmeajob.agents.deps import Deps
-from findmeajob.llm import ask
+from findmeajob.llm import agent_ask
+from findmeajob.prompt_text import trim_text
 from findmeajob.memory import profile_context
 from findmeajob.state import CaseState
 
@@ -35,8 +36,13 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
     if thanks:
         context = f"Write a thank-you after the interview. Meeting summary:\n{state['event']['notes']['summary']}"
     else:
-        context = f"Reply to this email:\nFrom: {last['from']}\nSubject: {last['subject']}\n\n{last['body']}"
-    draft = await ask(deps.model, Draft, SYSTEM, f"{context}\n\nProfile:\n{await profile_context(store)}")
+        context = (
+            f"Reply to this email:\nFrom: {last['from']}\nSubject: {last['subject']}\n\n"
+            f"{trim_text(last.get('body', ''), 3_000)}"
+        )
+    draft, usage = await agent_ask(
+        deps, "chaser", Draft, SYSTEM, f"{context}\n\nProfile:\n{await profile_context(store)}", case_id=state["case_id"]
+    )
     return {
         "draft": {
             "kind": "thank_you" if thanks else "reply",
@@ -45,5 +51,6 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
             "body": draft.body,
             "thread_id": last.get("thread_id"),
             "in_reply_to": last.get("message_id"),
-        }
+        },
+        "llm_usage": [usage],
     }

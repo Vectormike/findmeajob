@@ -15,6 +15,29 @@ Agent = Callable[[CaseState, Deps, BaseStore], Awaitable[dict[str, Any]]]
 WAIT_ROUTES = {"mail": "courier", "notes": "critic", "approve": "outbox", "discard": "outbox", "close": END}
 
 
+def _apply_gate(state: CaseState) -> dict[str, Any]:
+    gaps = (state.get("cv") or {}).get("gaps") or []
+    event = interrupt(
+        {
+            "waiting_for": "your OK before Clerk submits this application",
+            "vet": state.get("vet") or {},
+            "gaps": gaps,
+        }
+    )
+    if event["type"] in ("decline", "close"):
+        return {"event": event, "stage": "closed" if event["type"] == "close" else "declined"}
+    if event["type"] != "submit":
+        return {"event": event, "stage": "declined"}
+    return {"event": event}
+
+
+async def apply_gate(state: CaseState, *, store: BaseStore) -> dict[str, Any]:
+    update = _apply_gate(state)
+    merged: dict[str, Any] = {**state, **update}
+    await index_case(store, merged, "you" if update.get("stage") == "declined" else "tailor")
+    return update
+
+
 def wait(state: CaseState) -> dict[str, Any]:
     event = interrupt({"waiting_for": "mail, meeting notes, or a decision on the draft"})
     if event["type"] == "close":
@@ -41,7 +64,7 @@ def node(name: str, agent: Agent, deps: Deps) -> Callable[..., Awaitable[dict[st
         broker.publish("working", case_id=state["case_id"], agent=name)
         update = await agent(state, deps, store)
         merged: dict[str, Any] = {**state, **update}
-        for key in ("mail", "debriefs", "sent"):
+        for key in ("mail", "debriefs", "sent", "status_audit", "llm_usage"):
             merged[key] = state.get(key, []) + update.get(key, [])
         await index_case(store, merged, name)
         return {**update, "last_agent": name}
@@ -68,7 +91,9 @@ def build_graph(deps: Deps, checkpointer: Any, store: BaseStore) -> Any:
 
     graph.add_edge(START, "judge")
     graph.add_conditional_edges("judge", lambda s: END if s["stage"] == "skipped" else "tailor", ["tailor", END])
-    graph.add_edge("tailor", "clerk")
+    graph.add_node("apply_gate", apply_gate)
+    graph.add_edge("tailor", "apply_gate")
+    graph.add_conditional_edges("apply_gate", lambda s: END if s.get("stage") == "declined" else "clerk", ["clerk", END])
     graph.add_conditional_edges("clerk", lambda s: "wait" if s["stage"] == "applied" else END, ["wait", END])
     graph.add_conditional_edges("wait", lambda s: WAIT_ROUTES[s["event"]["type"]], list(set(WAIT_ROUTES.values())))
     graph.add_conditional_edges("courier", courier.route, ["brief", "critic", "chaser", "wait"])

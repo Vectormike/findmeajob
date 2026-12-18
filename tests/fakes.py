@@ -21,6 +21,8 @@ FIELDS = [
 
 
 class FakeModel:
+    _is_fake = True
+
     def __init__(self) -> None:
         self.recommendation = "apply"
         self.mail = MailRead(category="acknowledgment", summary="Received", needs_answer=False, has_feedback=False)
@@ -132,6 +134,10 @@ class FakeSession:
         if outcome["status"] == "advanced":
             self.chrome.step += 1
         return outcome
+
+    async def screenshot(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fake-proof")
 
 
 class FakeChrome:

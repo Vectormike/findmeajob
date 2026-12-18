@@ -13,6 +13,11 @@ class Settings(BaseSettings):
 
     xai_api_key: str | None = None
     xai_model: str = "grok-4.7"
+    xai_fast_model: str | None = None
+    llm_max_retries: int = 3
+
+    def effective_fast_model(self) -> str:
+        return (self.xai_fast_model or "").strip() or self.xai_model
     the_muse_api_key: str | None = None
 
     gmail_credentials_file: Path = Path("secrets/gmail_client.json")

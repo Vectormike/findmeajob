@@ -229,6 +229,9 @@ class FormSession:
         confirmed = selector_hit or any(word in text.lower() for word in SUCCESS_WORDS)
         return {"url": self.page.url, "page_text": text, "confirmed": "yes" if confirmed else "no"}
 
+    async def screenshot(self, path: Path) -> None:
+        await self.page.screenshot(path=str(path), type="jpeg", quality=75, full_page=True)
+
     async def advance(self) -> dict[str, Any]:
         await self._guard()
         before = [(field["type"], field["label"]) for field in await self.page.evaluate(READ_FIELDS)]

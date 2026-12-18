@@ -9,6 +9,7 @@
 	import Badge from '../Badge.svelte';
 	import Bubble from './Bubble.svelte';
 	import Composer from './Composer.svelte';
+	import ApplyReview from './ApplyReview.svelte';
 	import Handoff from './Handoff.svelte';
 	import MissingFacts from './MissingFacts.svelte';
 	import Prep from './Prep.svelte';
@@ -22,9 +23,12 @@
 	const items = $derived(timeline(c));
 	const busy = $derived(live.working[c.case_id]);
 	const captcha = $derived(live.captcha[c.case_id] ?? detail.captcha);
-	const missing = $derived(
+	const needsApplyOk = $derived(detail.waiting && c.stage === 'tailored' && !c.draft);
+	const pending = $derived(
 		c.stage === 'blocked'
-			? (c.application?.missing ?? []).map((m) => (typeof m === 'string' ? { question: m, options: [] } : m))
+			? (c.application?.pending_approvals?.length
+					? c.application.pending_approvals
+					: (c.application?.missing ?? []).map((m) => (typeof m === 'string' ? { question: m, options: [] } : m)))
 			: []
 	);
 	let tab = $state<'thread' | 'prep'>('thread');
@@ -98,13 +102,15 @@
 			{/each}
 			{#if captcha}
 				<Handoff caseId={c.case_id} />
+			{:else if needsApplyOk}
+				<ApplyReview {detail} {onchange} />
 			{:else if busy}
 				<div class="typing row">
 					<AgentAvatar name={busy} size={24} />
 					<span class="pulse muted">{agent(busy).title} {agent(busy).doing}…</span>
 				</div>
-			{:else if missing.length && detail.retryable.includes('clerk')}
-				<MissingFacts caseId={c.case_id} questions={missing} />
+			{:else if pending.length && detail.retryable.includes('clerk')}
+				<MissingFacts caseId={c.case_id} questions={pending} />
 			{/if}
 		{/if}
 	</div>

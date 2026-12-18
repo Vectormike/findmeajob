@@ -30,6 +30,11 @@ POSTING = {
 FILTERS = {"region": "germany", "skill": "Node.js", "arrangement": "any"}
 
 
+async def submit_through_gate(workflow: Workflow, case_id: str) -> None:
+    if await workflow.waiting(case_id):
+        await workflow.resume(case_id, {"type": "submit"})
+
+
 @pytest.fixture
 def deps(tmp_path: Any) -> Deps:
     return Deps(
@@ -48,6 +53,12 @@ def deps(tmp_path: Any) -> Deps:
 async def workflow(deps: Deps) -> Workflow:
     flow = Workflow(deps, InMemorySaver(), InMemoryStore())
     await write_profile(
-        flow.store, {"name": "Ada Lovelace", "email": "ada@example.com", "skills": ["Node.js", "Kafka"]}
+        flow.store,
+        {
+            "name": "Ada Lovelace",
+            "email": "ada@example.com",
+            "skills": ["Node.js", "Kafka"],
+            "form_facts": [{"question": "Expected salary", "answer": "90000", "job": ""}],
+        },
     )
     return flow

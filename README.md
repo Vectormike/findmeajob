@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Vectormike/findmeajob/actions/workflows/ci.yml/badge.svg)](https://github.com/Vectormike/findmeajob/actions/workflows/ci.yml)
 
-**findmeajob** is a multi-agent job search workflow I built to explore applied LLM systems end to end: Scout sweeps public boards and employer sites, and a LangGraph case graph runs Judge → Tailor → Clerk on each posting. Clerk can submit applications without approval and may pause for a captcha handoff. The case then waits for Gmail traffic, interview notes, or decisions on Chaser drafts; Chaser drafts require approval before sending. A SvelteKit dashboard (served by FastAPI) is the control plane—filters, inbox, approvals, and per-agent retries. Grok (xAI) powers structured agent calls; Playwright drives real application forms when Clerk applies.
+**findmeajob** is a multi-agent job search workflow I built to explore applied LLM systems end to end: Scout sweeps public boards and employer sites, and a LangGraph case graph runs Judge → Tailor → your apply approval → Clerk on each posting. Judge also runs deterministic pre-apply checks (stale postings, knockout language). Clerk may pause for a captcha handoff and saves submission proof (confirmation URL, answers audit trail, screenshot). The case then waits for Gmail traffic, interview notes, or decisions on Chaser drafts; Chaser drafts require approval before sending. A SvelteKit dashboard (served by FastAPI) is the control plane—filters, inbox, approvals, and per-agent retries. Grok (xAI) powers structured agent calls; Playwright drives real application forms when Clerk applies.
 
 <!-- Demo video: paste a link here when you record a walkthrough -->
 
@@ -29,7 +29,9 @@ flowchart TD
     SC[Scout opens case] --> J[Judge]
     J -->|skip| END1([End])
     J -->|apply / stretch| T[Tailor]
-    T --> C[Clerk]
+    T --> G{{apply gate — you approve submit}}
+    G -->|decline| END0([End])
+    G -->|submit| C[Clerk]
     C -->|not applied| END2([End])
     C -->|applied| W{{wait — human / mail / notes}}
     W -->|mail| CO[Courier]

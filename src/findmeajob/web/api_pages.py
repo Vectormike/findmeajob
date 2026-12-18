@@ -68,7 +68,7 @@ async def upload_cv(request: Request, name: str) -> dict[str, Any]:
     workflow = workflow_of(request)
     profile = {**await read_profile(workflow.store), "master_cv": text, "master_cv_file": name}
     try:
-        profile = merge_facts(profile, await read_cv(workflow.deps.model, text))
+        profile = merge_facts(profile, await read_cv(workflow.deps, text))
     except Exception as error:
         await write_profile(workflow.store, profile)
         raise HTTPException(502, "saved the file, but reading it into the form flopped. try again.") from error

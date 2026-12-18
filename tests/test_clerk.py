@@ -3,12 +3,13 @@ import httpx
 from findmeajob.agents.clerk import FieldAnswer, FormAnswers
 from findmeajob.tools.browser_ats import GENERIC, strategy_for
 from findmeajob.tools.jobs.employer import _match, employer_apply_url
-from tests.conftest import FILTERS, POSTING
+from tests.conftest import FILTERS, POSTING, submit_through_gate
 from tests.fakes import FIELDS, FakeChrome
 
 
 async def run_case(workflow):
     await workflow.start("clerk-case", POSTING, FILTERS)
+    await submit_through_gate(workflow, "clerk-case")
     return await workflow.case("clerk-case")
 
 
@@ -119,6 +120,31 @@ async def test_clerk_leaves_a_referral_blank_and_continues(workflow, deps):
     assert deps.chrome.filled == {"f0": "Ada Lovelace"}
 
 
+async def test_clerk_wont_resubmit_when_confirmation_already_exists(workflow, deps):
+    case = await run_case(workflow)
+    assert case["stage"] == "applied"
+    deps.chrome.filled = {}
+    assert await workflow.rerun("clerk-case", "clerk") is False
+    still = await workflow.case("clerk-case")
+    assert still["stage"] == "applied"
+    assert deps.chrome.filled == {}
+
+
+async def test_clerk_blocks_essay_questions_without_profile_facts(workflow, deps):
+    deps.chrome = FakeChrome(
+        steps=[
+            [
+                {"id": "f0", "type": "text", "label": "Full name", "required": True},
+                {"id": "f1", "type": "textarea", "label": "Describe a production incident you fixed", "required": True},
+            ]
+        ]
+    )
+    case = await run_case(workflow)
+    assert case["stage"] == "blocked"
+    assert case["application"]["blocked_reason"]["code"] == "clerk_approval_queue"
+    assert case["application"]["pending_approvals"][0]["kind"] == "narrative"
+
+
 async def test_clerk_retries_once_when_the_browser_closes(workflow, deps):
     deps.chrome.crashes = [RuntimeError("Page.goto: net::ERR_NETWORK_CHANGED at https://jobicy.com/jobs/1")]
 
@@ -164,6 +190,7 @@ async def test_clerk_applies_on_the_employers_own_board(workflow, deps):
 
 async def test_clerk_wont_fill_a_job_board_page_without_an_apply_link(workflow):
     await workflow.start("board-case", {**POSTING, "source": "myjobmag"}, FILTERS)
+    await submit_through_gate(workflow, "board-case")
     case = await workflow.case("board-case")
 
     assert case["stage"] == "blocked"

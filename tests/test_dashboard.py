@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
 
@@ -8,35 +9,56 @@ from fastapi.testclient import TestClient
 from findmeajob.agents.courier import MailRead
 from findmeajob.config import Settings
 from findmeajob.events import broker
+from findmeajob.memory import write_profile
 from findmeajob.web.app import create_app
 from tests.conftest import FILTERS, POSTING
 from tests.fakes import message
 
+PROFILE_SEED = {
+    "name": "Ada Lovelace",
+    "email": "ada@example.com",
+    "skills": ["Node.js", "Kafka"],
+    "form_facts": [{"question": "Expected salary", "answer": "90000", "job": ""}],
+}
 
-def client(deps, tmp_path) -> TestClient:
+
+@contextmanager
+def client(deps, tmp_path):
     settings = Settings(
         _env_file=None, app_env="test", data_dir=tmp_path, readai_webhook_secret="s3cret", ui_dir=tmp_path / "none"
     )
-    return TestClient(create_app(settings, deps))
+    with TestClient(create_app(settings, deps)) as http:
+
+        async def seed() -> None:
+            await write_profile(http.app.state.workflow.store, PROFILE_SEED)
+
+        http.portal.call(seed)
+        yield http
 
 
 def test_api_lists_cases_and_details(deps, tmp_path):
     with client(deps, tmp_path) as http:
         for path in ("/api/inbox", "/api/cases", "/api/agents", "/api/profile", "/api/integrations"):
             assert http.get(path).status_code == 200, path
-        http.portal.call(http.app.state.workflow.start, "c1", POSTING, FILTERS)
+        workflow = http.app.state.workflow
+        http.portal.call(workflow.start, "c1", POSTING, FILTERS)
         inbox = http.get("/api/inbox").json()
         assert [case["company"] for case in inbox["cases"]] == ["Acme"]
-        assert inbox["counts"]["applied"] == 1
+        assert inbox["counts"]["needs_you"] == 1
         detail = http.get("/api/cases/c1").json()
         fit = detail["case"]["fit"]
         assert fit["reason"] == "Covers the stack."
         assert fit["technical"]["covered"] == ["Node.js"] and fit["behavioural"]["missing"] == ["Mentoring"]
         assert fit["must_haves_covered"] == ["Node.js", "Ownership"] and fit["must_haves_missing"] == ["Mentoring"]
+        assert detail["case"]["stage"] == "tailored"
         assert "cv_html" not in detail["case"]["cv"] and "pdf" not in detail["case"]["cv"]
         assert detail["waiting"] is True
-        assert detail["retryable"] == []
-        assert http.post("/api/cases/c1/retry/tailor").status_code == 409
+        assert set(detail["retryable"]) == {"judge", "tailor"}
+        assert http.post("/api/cases/c1/retry/clerk").status_code == 409
+        http.portal.call(workflow.resume, "c1", {"type": "submit"})
+        assert http.get("/api/inbox").json()["counts"]["applied"] == 1
+        detail = http.get("/api/cases/c1").json()
+        assert detail["case"]["stage"] == "applied"
         assert http.get("/api/cases/c1/cv").status_code == 200
         pdf = Path(tmp_path, "cvs", "c1.pdf")
         pdf.parent.mkdir(parents=True)
@@ -47,6 +69,7 @@ def test_api_lists_cases_and_details(deps, tmp_path):
         assert 'attachment; filename="cv-c1.pdf"' == download.headers["content-disposition"]
         agents = {card["name"]: card for card in http.get("/api/agents").json()}
         assert agents["clerk"]["last"]["key"] == "c1"
+        assert detail["case"]["vet"]["issues"] == []
 
 class FakeLivePage:
     viewport_size = {"width": 1000, "height": 500}
@@ -99,9 +122,10 @@ def test_answering_what_clerk_missed_saves_it_and_reruns_clerk(deps, tmp_path):
     with client(deps, tmp_path) as http:
         workflow = http.app.state.workflow
         http.portal.call(workflow.start, "c1", POSTING, FILTERS)
+        http.portal.call(workflow.resume, "c1", {"type": "submit"})
         case = http.get("/api/cases/c1").json()["case"]
         assert case["stage"] == "blocked"
-        assert case["application"]["missing"] == [{"question": "Full name", "options": []}]
+        assert case["application"]["pending_approvals"][0]["question"] == "Full name"
         assert http.get("/api/inbox").json()["counts"]["needs_you"] == 1
 
         deps.model.grounded = True
@@ -114,7 +138,10 @@ def test_answering_what_clerk_missed_saves_it_and_reruns_clerk(deps, tmp_path):
 
         assert http.get("/api/cases/c1").json()["case"]["stage"] == "applied"
         saved = http.get("/api/profile").json()["profile"]["form_facts"]
-        assert saved == [{"question": "Full name", "answer": "Ada Lovelace", "job": "Acme, Berlin"}]
+        assert any(
+            item["question"] == "Full name" and item["answer"] == "Ada Lovelace" and item["job"] == "Acme, Berlin"
+            for item in saved
+        )
         assert "Full name (asked by Acme, Berlin): Ada Lovelace" in deps.model.prompts[-1]
         assert http.post("/api/cases/c1/facts", json={"facts": []}).status_code == 422
 
@@ -179,6 +206,7 @@ def test_draft_approval_sends(deps, tmp_path):
     with client(deps, tmp_path) as http:
         workflow = http.app.state.workflow
         http.portal.call(workflow.start, "c1", POSTING, FILTERS)
+        http.portal.call(workflow.resume, "c1", {"type": "submit"})
         deps.model.mail = MailRead(category="recruiter_reply", summary="Asks", needs_answer=True, has_feedback=False)
         http.portal.call(workflow.resume, "c1", {"type": "mail", "message": message("Question", "Free Tuesday?")})
         assert http.get("/api/cases/c1").json()["case"]["draft"]["body"] == "Thanks for your time."
@@ -191,6 +219,7 @@ def test_events_reach_subscribers(deps, tmp_path):
     async def collect():
         async with broker.subscribe() as queue:
             await workflow.start("c1", POSTING, FILTERS)
+            await workflow.resume("c1", {"type": "submit"})
             return [queue.get_nowait() for _ in range(queue.qsize())]
 
     with client(deps, tmp_path) as http:
