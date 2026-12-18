@@ -20,6 +20,7 @@ CASES = ("cases",)
 STATUS = ("status",)
 UNMATCHED = ("inbox", "unmatched")
 COURIER = ("courier",)
+OUTBOUND = ("outbound",)
 
 
 class Story(BaseModel):

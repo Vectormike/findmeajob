@@ -1,25 +1,12 @@
 from typing import Any
 
-AUTH_MARKERS = (
-    "sign in",
-    "join linkedin",
-    "checkpoint",
-    "security verification",
-    "captcha",
-    "authwall",
-)
-EASY_APPLY_MARKERS = ("easy apply", "apply now", "continue applying")
+LOGIN_URL_MARKERS = ("login", "checkpoint", "authwall", "signup", "uas/")
 
 
 async def linkedin_auth_required(page: Any) -> bool:
+    """True when the browser is on a LinkedIn login or checkpoint page."""
     url = (page.url or "").lower()
-    if any(token in url for token in ("login", "checkpoint", "authwall")):
-        return True
-    try:
-        text = (await page.inner_text("body")).lower()
-    except Exception:
-        return False
-    return any(marker in text for marker in AUTH_MARKERS)
+    return any(marker in url for marker in LOGIN_URL_MARKERS)
 
 
 async def ensure_easy_apply(page: Any) -> bool:

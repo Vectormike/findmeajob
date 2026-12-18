@@ -9,8 +9,6 @@ async def hirify_jobs(client, skill: str, api_key: str) -> list[Listing]:
     headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
     payload = {"query": skill, "limit": 50}
     response = await client.post(f"{API_BASE}/vacancies/search", json=payload, headers=headers, timeout=20)
-    if response.status_code == 401:
-        return []
     response.raise_for_status()
     data = response.json()
     items = data if isinstance(data, list) else data.get("vacancies") or data.get("results") or data.get("items") or []
@@ -22,7 +20,7 @@ async def hirify_jobs(client, skill: str, api_key: str) -> list[Listing]:
         company = item.get("company") or item.get("company_name") or item.get("employer") or ""
         slug = item.get("slug") or item.get("id") or ""
         url = item.get("url") or item.get("link") or (f"https://hirify.me/jobs/{slug}" if slug else "")
-        apply_url = item.get("apply_url") or item.get("application_url") or url
+        apply_url = item.get("apply_url") or item.get("application_url") or ""
         location = item.get("location") or item.get("geo") or ""
         description = html_to_text(item.get("description") or item.get("text") or "")
         salary = item.get("salary") or item.get("salary_range") or ""

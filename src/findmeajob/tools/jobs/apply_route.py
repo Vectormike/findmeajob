@@ -117,5 +117,11 @@ async def enrich_posting_apply_route(posting: dict[str, Any], employer_resolver:
         posting["apply_email"] = email
         posting["apply_url"] = posting.get("apply_url") or f"mailto:{email}"
     posting["apply_route"] = route
-    if url and not posting.get("apply_url"):
+    listing_url = (posting.get("url") or "").strip()
+    if (
+        not posting.get("apply_url")
+        and url
+        and url != listing_url
+        and route in ("email", "linkedin_easy_apply", "google_forms")
+    ):
         posting["apply_url"] = url

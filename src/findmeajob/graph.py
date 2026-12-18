@@ -96,13 +96,17 @@ def build_graph(deps: Deps, checkpointer: Any, store: BaseStore) -> Any:
     graph.add_edge("tailor", "apply_gate")
 
     def _after_apply_gate(state: CaseState) -> str:
-        if state.get("stage") == "declined":
+        if state.get("stage") in ("declined", "closed"):
             return END
         route = (state.get("posting") or {}).get("apply_route", "browser")
         return "mailer" if route == "email" else "clerk"
 
+    def _after_apply(state: CaseState) -> str:
+        return "wait" if state.get("stage") == "applied" else END
+
     graph.add_conditional_edges("apply_gate", _after_apply_gate, ["clerk", "mailer", END])
-    graph.add_conditional_edges("clerk", lambda s: "wait" if s["stage"] == "applied" else END, ["wait", END])
+    graph.add_conditional_edges("clerk", _after_apply, ["wait", END])
+    graph.add_conditional_edges("mailer", _after_apply, ["wait", END])
     graph.add_conditional_edges("wait", lambda s: WAIT_ROUTES[s["event"]["type"]], list(set(WAIT_ROUTES.values())))
     graph.add_conditional_edges("courier", courier.route, ["brief", "critic", "chaser", "wait"])
     graph.add_edge("critic", "archivist")

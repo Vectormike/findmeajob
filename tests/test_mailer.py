@@ -23,6 +23,7 @@ async def test_mailer_sends_after_gate(workflow, deps):
     assert case["application"]["confirmation"]["channel"] == "email"
     assert deps.gmail.sent[0][0] == "careers@acme.com"
     assert deps.chrome.filled == {}
+    assert await workflow.waiting("mail-case")
 
 
 async def test_mailer_is_idempotent(workflow, deps, tmp_path):

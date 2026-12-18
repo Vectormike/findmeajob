@@ -9,8 +9,7 @@ def _company_key(text: str) -> str:
 
 
 def _title_key(text: str) -> str:
-    cleaned = re.sub(r"\s*\([^)]*\)\s*$", "", (text or "").strip())
-    return re.sub(r"[^a-z0-9]", "", cleaned.lower())
+    return re.sub(r"[^a-z0-9]", "", (text or "").strip().lower())
 
 
 def job_dedupe_key(company: str, title: str) -> str:
@@ -38,16 +37,20 @@ def listing_quality(listing: Listing) -> tuple[int, int, int]:
     return (ats, source_rank, desc)
 
 
+def _merged_sources(left: Listing, right: Listing) -> list[str]:
+    names = {left.source, right.source, *(left.alt_sources or []), *(right.alt_sources or [])}
+    return sorted(name for name in names if name)
+
+
 def prefer_listing(left: Listing, right: Listing) -> Listing:
     if listing_quality(right) > listing_quality(left):
         chosen, other = right, left
     else:
         chosen, other = left, right
-    if not chosen.apply_url and other.apply_url:
+    chosen_target = chosen.apply_url or chosen.url
+    if other.apply_url and ats_direct_score(other.apply_url) > ats_direct_score(chosen_target):
         chosen = chosen.model_copy(update={"apply_url": other.apply_url})
-    elif other.apply_url and ats_direct_score(other.apply_url) > ats_direct_score(chosen.apply_url):
-        chosen = chosen.model_copy(update={"apply_url": other.apply_url})
-    sources = sorted({chosen.source, other.source})
+    sources = _merged_sources(chosen, other)
     if len(sources) > 1:
         chosen = chosen.model_copy(update={"alt_sources": sources})
     return chosen
