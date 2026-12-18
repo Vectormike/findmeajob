@@ -20,6 +20,9 @@ export type CaseRow = {
 	posted_at?: string;
 	remote?: boolean;
 	source?: string;
+	apply_route?: string;
+	apply_email?: string;
+	alt_sources?: string[];
 	fit?: string;
 	logo?: string;
 	stage: string;
@@ -61,7 +64,16 @@ export type Case = {
 	stage: string;
 	last_agent?: string;
 	filters: { region?: string; skill?: string; arrangement?: string };
-	posting: { title: string; company: string; url: string; location?: string; source?: string; salary?: string };
+	posting: {
+		title: string;
+		company: string;
+		url: string;
+		location?: string;
+		source?: string;
+		salary?: string;
+		apply_route?: string;
+		apply_email?: string;
+	};
 	vet?: {
 		issues: { kind: string; message: string; detail?: string }[];
 		stale_days?: number | null;

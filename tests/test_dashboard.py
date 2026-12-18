@@ -61,7 +61,7 @@ def test_api_lists_cases_and_details(deps, tmp_path):
         assert detail["case"]["stage"] == "applied"
         assert http.get("/api/cases/c1/cv").status_code == 200
         pdf = Path(tmp_path, "cvs", "c1.pdf")
-        pdf.parent.mkdir(parents=True)
+        pdf.parent.mkdir(parents=True, exist_ok=True)
         pdf.write_bytes(b"%PDF-1.4")
         preview = http.get("/api/cases/c1/cv.pdf")
         assert preview.status_code == 200 and "content-disposition" not in preview.headers

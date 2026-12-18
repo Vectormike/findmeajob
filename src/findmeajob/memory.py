@@ -20,6 +20,7 @@ CASES = ("cases",)
 STATUS = ("status",)
 UNMATCHED = ("inbox", "unmatched")
 COURIER = ("courier",)
+OUTBOUND = ("outbound",)
 
 
 class Story(BaseModel):
@@ -141,6 +142,9 @@ async def index_case(store: BaseStore, state: dict[str, Any], agent: str) -> Non
             "posted_at": posting.get("posted_at", ""),
             "remote": bool(posting.get("remote")),
             "source": posting.get("source", ""),
+            "apply_route": posting.get("apply_route", ""),
+            "apply_email": posting.get("apply_email", ""),
+            "alt_sources": posting.get("alt_sources") or [],
             "logo": posting.get("logo") or (stored.value.get("logo", "") if stored else ""),
             "fit": (state.get("fit") or {}).get("recommendation", ""),
             "stage": state.get("stage", ""),

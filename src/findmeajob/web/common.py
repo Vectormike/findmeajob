@@ -15,6 +15,7 @@ AGENTS = {
     "judge": "Writes a fit note and decides apply, stretch, or skip.",
     "tailor": "Writes a CV for the job's requirements from your master CV and profile.",
     "clerk": "Fills and submits the application in Chrome after you approve Tailor's CV.",
+    "mailer": "Sends email applications with your tailored CV PDF after you approve at the gate.",
     "courier": "Reads Gmail, files each email on its case, and routes it.",
     "brief": "Researches the interview and answers the likely questions.",
     "critic": "Debriefs from meeting notes or feedback: what landed and what could be better.",

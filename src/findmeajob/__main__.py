@@ -28,6 +28,8 @@ async def sweep(region: str, skill: str, arrangement: str) -> None:
                 arrangement,
                 settings.scout_max_cases,
                 settings.the_muse_api_key,
+                False,
+                settings.hirify_api_key,
             )
         finally:
             await chrome.close()

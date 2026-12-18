@@ -151,7 +151,9 @@ async def vet_posting(
     description = f"{posting.get('title', '')}\n{posting.get('description', '')}\n{posting.get('location', '')}"
     issues.extend(_knockout_conflicts(description, profile))
     apply_url = (posting.get("apply_url") or posting.get("url") or "").strip()
-    if not apply_url:
+    apply_route = posting.get("apply_route") or ""
+    email_route = apply_route == "email" or apply_url.lower().startswith("mailto:") or bool(posting.get("apply_email"))
+    if not apply_url and not email_route:
         issues.append(
             VettingIssue(
                 kind="apply_route",
@@ -159,6 +161,8 @@ async def vet_posting(
                 detail="Clerk may stop on the job board unless an employer link is found.",
             )
         )
+    elif email_route:
+        pass
     else:
         link = await check_apply_link(apply_url, link_fetch)
         if link.status == "dead":

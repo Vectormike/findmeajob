@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     def effective_fast_model(self) -> str:
         return (self.xai_fast_model or "").strip() or self.xai_model
     the_muse_api_key: str | None = None
+    hirify_api_key: str | None = None
 
     gmail_credentials_file: Path = Path("secrets/gmail_client.json")
     gmail_token_file: Path = Path("secrets/gmail_token.json")

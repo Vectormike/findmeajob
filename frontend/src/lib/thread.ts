@@ -27,7 +27,11 @@ export function timeline(c: Case): Item[] {
 		at: applied - 3000,
 		agent: 'scout',
 		title: 'Opened this case',
-		body: `Found ${c.posting.title} at ${c.posting.company}${c.posting.source ? ` on ${c.posting.source}` : ''}${where ? ` for ${where}` : ''}.`
+		body: `Found ${c.posting.title} at ${c.posting.company}${c.posting.source ? ` on ${c.posting.source}` : ''}${
+			c.posting.apply_route && c.posting.apply_route !== 'browser'
+				? ` (${c.posting.apply_route === 'email' ? 'email apply' : c.posting.apply_route.replaceAll('_', ' ')})`
+				: ''
+		}${where ? ` for ${where}` : ''}.`
 	});
 	if (c.fit) {
 		const { technical, behavioural } = c.fit;

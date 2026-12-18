@@ -32,6 +32,11 @@ _TITLES = {
     "chrome_timeout": "Browser timed out",
     "chrome_crash": "Browser error",
     "form_too_long": "Form too many steps",
+    "auth_required": "Sign-in required",
+    "gmail_unavailable": "Gmail not connected",
+    "email_send_failed": "Email send failed",
+    "forms_upload_failed": "Form file upload failed",
+    "rate_limited": "Rate limited",
 }
 
 

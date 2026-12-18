@@ -10,6 +10,8 @@ from findmeajob.llm import agent_ask
 from findmeajob.prompt_text import PAGE_TEXT_LIMIT, trim_text
 from findmeajob.memory import CASES, index_case, is_skipped, list_values, now, read_profile, set_status
 from findmeajob.tools.jobs import search_job_batches
+from findmeajob.tools.jobs.apply_route import enrich_posting_apply_route
+from findmeajob.tools.jobs.dedupe import job_dedupe_key, prefer_listing
 from findmeajob.tools.jobs.listing import Listing
 from findmeajob.workflow import Workflow
 
@@ -32,7 +34,7 @@ def case_id_for(*parts: str) -> str:
 
 
 def job_key(company: str, title: str) -> str:
-    return f"{company.strip().lower()}|{title.strip().lower()}"
+    return job_dedupe_key(company, title)
 
 
 def _detail(found: int, opened: int, rediscovered: int, skill: str, region: str, arrangement: str) -> str:
@@ -47,11 +49,13 @@ async def _fill(workflow: Workflow, listing: Listing, posting: dict[str, Any]) -
     except Exception:
         log.warning("Could not find a logo for %s", listing.company)
     if len(listing.description) >= SHORT_DESCRIPTION:
+        await enrich_posting_apply_route(posting, workflow.deps.employer_apply_url)
         return
     try:
         posting["description"] = (await workflow.deps.fetch_page(listing.url))["text"]
     except Exception:
         log.warning("Could not read %s", listing.url)
+    await enrich_posting_apply_route(posting, workflow.deps.employer_apply_url)
 
 
 async def _open(
@@ -75,6 +79,7 @@ async def run(
     limit: int,
     the_muse_api_key: str | None = None,
     title_only: bool = False,
+    hirify_api_key: str | None = None,
 ) -> int:
     filters = {"region": region, "skill": skill, "arrangement": arrangement}
     run_id = now()
@@ -85,20 +90,41 @@ async def run(
     known = {job_key(case.get("company", ""), case.get("title", "")): case["key"] for case in cases}
     existing = set(stored)
     rediscovered: list[str] = []
-    picked: list[tuple[str, dict[str, Any], Listing]] = []
+    picked_by_key: dict[str, tuple[str, dict[str, Any], Listing]] = {}
+    sweep_merged: dict[str, Listing] = {}
     found = 0
     try:
-        async for listings in search_job_batches(region, skill, arrangement, the_muse_api_key, title_only):
+        async for listings in search_job_batches(
+            region, skill, arrangement, the_muse_api_key, title_only, hirify_api_key
+        ):
             found += len(listings)
-            batch: list[tuple[str, dict[str, Any], Listing]] = []
-            for listing in listings:
-                if len(picked) + len(batch) >= limit:
-                    break
-                case_id = known.get(job_key(listing.company, listing.title)) or case_id_for(
-                    region, skill, arrangement, listing.company, listing.title
-                )
+            for raw in listings:
+                key = job_key(raw.company, raw.title)
+                prior = sweep_merged.get(key)
+                sweep_merged[key] = prefer_listing(prior, raw) if prior else raw
+                listing = sweep_merged[key]
+
                 if is_skipped(listing.company, skip):
                     continue
+
+                if key in picked_by_key:
+                    case_id, _, _ = picked_by_key[key]
+                    posting = listing.model_dump()
+                    picked_by_key[key] = (case_id, posting, listing)
+                    await index_case(
+                        workflow.store,
+                        {"case_id": case_id, "posting": posting, "filters": filters, "stage": "opening", "mail": []},
+                        "scout",
+                    )
+                    continue
+
+                if len(picked_by_key) >= limit:
+                    continue
+
+                key_id = job_key(listing.company, listing.title)
+                case_id = known.get(key_id) or case_id_for(
+                    region, skill, arrangement, listing.company, listing.title
+                )
                 if case_id in stored:
                     if len(rediscovered) < limit and case_id not in rediscovered:
                         rediscovered.append(case_id)
@@ -107,21 +133,18 @@ async def run(
                 if case_id in existing:
                     continue
                 existing.add(case_id)
-                batch.append((case_id, listing.model_dump(), listing))
-            await asyncio.gather(
-                *(
-                    index_case(
-                        workflow.store,
-                        {"case_id": case_id, "posting": posting, "filters": filters, "stage": "opening", "mail": []},
-                        "scout",
-                    )
-                    for case_id, posting, _ in batch
+                known[key_id] = case_id
+                posting = listing.model_dump()
+                picked_by_key[key_id] = (case_id, posting, listing)
+                await index_case(
+                    workflow.store,
+                    {"case_id": case_id, "posting": posting, "filters": filters, "stage": "opening", "mail": []},
+                    "scout",
                 )
-            )
-            picked.extend(batch)
     except Exception as error:
         await set_status(workflow.store, "scout", False, f"the sweep flopped: {error}"[:300])
         raise
+    picked = list(picked_by_key.values())
     await set_status(
         workflow.store,
         "scout",
@@ -158,5 +181,6 @@ async def add_link(workflow: Workflow, url: str) -> str:
             details["logo"] = await workflow.deps.company_logo(details)
         except Exception:
             log.warning("Could not find a logo for %s", details["company"])
-        await workflow.start(case_id, {**details, "apply_url": details["apply_url"] or url}, {})
+        await enrich_posting_apply_route(details, workflow.deps.employer_apply_url)
+        await workflow.start(case_id, {**details, "apply_url": details.get("apply_url") or url}, {})
     return case_id

@@ -101,6 +101,7 @@ async def run_scout(request: Request, run: ScoutRun) -> dict[str, str]:
             settings.scout_max_cases,
             settings.the_muse_api_key,
             run.title_only,
+            settings.hirify_api_key,
         ),
     )
     return {"status": "running"}

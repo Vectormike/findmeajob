@@ -178,7 +178,13 @@ class FormSession:
             target = self.page.locator(f'[data-fmaj="{field["id"]}"]')
             if field["type"] == "file":
                 if len(file_inputs) == 1 or re.search(r"resume|cv", field["label"], re.I):
-                    await target.set_input_files(str(cv_pdf))
+                    try:
+                        await target.set_input_files(str(cv_pdf))
+                    except (PlaywrightError, OSError) as error:
+                        detail = str(error)
+                        if any(word in detail.lower() for word in ("quota", "limit", "too large", "upload")):
+                            raise Blocked(f"forms_upload_failed: the form rejected the CV upload ({detail[:120]}).")
+                        raise
             elif not value:
                 continue
             elif field["type"] == "radio":

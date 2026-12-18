@@ -64,6 +64,9 @@ class Listing(BaseModel):
     url: str
     location: str = ""
     apply_url: str = ""
+    apply_route: str = ""
+    apply_email: str = ""
+    alt_sources: list[str] = []
     description: str = ""
     remote: bool = False
     tags: list[str] = []
