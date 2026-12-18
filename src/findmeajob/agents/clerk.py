@@ -17,6 +17,7 @@ from findmeajob.events import broker
 from findmeajob.memory import now, profile_context, read_profile, set_status
 from findmeajob.state import CaseState, posting_text
 from findmeajob.tools.browser import Blocked
+from findmeajob.tools.browser_linkedin import ensure_easy_apply, linkedin_auth_required
 from findmeajob.tools.chrome import FILL_TIMEOUT_SECONDS, NETWORK_HICCUPS
 from findmeajob.tools.jobs.employer import AGGREGATORS
 from findmeajob.tools.jobs.listing import html_to_text
@@ -127,6 +128,16 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
             "application": {**application, "blocked": blocked_message(reason), "blocked_reason": reason},
             "stage": "blocked",
         }
+    posting_route = posting.get("apply_route") or ""
+    if posting_route == "email":
+        reason = blocked(
+            "apply_route_missing",
+            detail="This case uses email apply. Retry from the inbox after Tailor finishes.",
+        )
+        return {
+            "application": {**application, "blocked": blocked_message(reason), "blocked_reason": reason},
+            "stage": "blocked",
+        }
     if not posting.get("apply_url"):
         employer = await deps.employer_apply_url(posting)
         if employer:
@@ -147,6 +158,15 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
     for attempt in (1, 2):
         try:
             async with deps.chrome.fill_form(url, state["case_id"], notify) as session:
+                if posting_route == "linkedin_easy_apply" or "linkedin.com" in url:
+                    if await linkedin_auth_required(session.page):
+                        reason = blocked(
+                            "auth_required",
+                            detail="LinkedIn needs you signed in on the Chrome profile. Sign in once, then retry Clerk.",
+                            waiting_on="user",
+                        )
+                        raise Blocked(blocked_message(reason))
+                    await ensure_easy_apply(session.page)
                 steps: list[dict[str, Any]] = list(prior.get("steps") or [])
                 all_fields: list[dict[str, Any]] = list(prior.get("fields") or [])
                 all_answers: list[dict[str, Any]] = list(prior.get("answers") or [])
@@ -252,7 +272,17 @@ async def run(state: CaseState, deps: Deps, store: BaseStore) -> dict[str, Any]:
             break
         except Blocked as reason:
             text = str(reason)
-            code = "captcha_or_login" if "captcha" in text.lower() or "login" in text.lower() else "form_stuck"
+            lowered = text.lower()
+            if "auth_required" in lowered or "sign in" in lowered or "linkedin" in lowered and "sign" in lowered:
+                code = "auth_required"
+            elif "forms_upload_failed" in lowered or "quota" in lowered:
+                code = "forms_upload_failed"
+            elif "rate limit" in lowered:
+                code = "rate_limited"
+            elif "captcha" in lowered or "login" in lowered:
+                code = "captcha_or_login"
+            else:
+                code = "form_stuck"
             block = blocked(code, detail=text, waiting_on="user")
             case_log(case_id, "clerk", "blocked", reason=text)
             await set_status(store, "chrome", True, f"Blocked on {url}")

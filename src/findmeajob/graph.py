@@ -5,7 +5,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.store.base import BaseStore
 from langgraph.types import interrupt
 
-from findmeajob.agents import archivist, brief, chaser, clerk, courier, critic, judge, tailor
+from findmeajob.agents import archivist, brief, chaser, clerk, courier, critic, judge, mailer, tailor
 from findmeajob.agents.deps import Deps
 from findmeajob.events import broker
 from findmeajob.memory import index_case, now, set_status
@@ -78,6 +78,7 @@ def build_graph(deps: Deps, checkpointer: Any, store: BaseStore) -> Any:
         "judge": judge.run,
         "tailor": tailor.run,
         "clerk": clerk.run,
+        "mailer": mailer.run,
         "courier": courier.run,
         "brief": brief.run,
         "critic": critic.run,
@@ -93,7 +94,14 @@ def build_graph(deps: Deps, checkpointer: Any, store: BaseStore) -> Any:
     graph.add_conditional_edges("judge", lambda s: END if s["stage"] == "skipped" else "tailor", ["tailor", END])
     graph.add_node("apply_gate", apply_gate)
     graph.add_edge("tailor", "apply_gate")
-    graph.add_conditional_edges("apply_gate", lambda s: END if s.get("stage") == "declined" else "clerk", ["clerk", END])
+
+    def _after_apply_gate(state: CaseState) -> str:
+        if state.get("stage") == "declined":
+            return END
+        route = (state.get("posting") or {}).get("apply_route", "browser")
+        return "mailer" if route == "email" else "clerk"
+
+    graph.add_conditional_edges("apply_gate", _after_apply_gate, ["clerk", "mailer", END])
     graph.add_conditional_edges("clerk", lambda s: "wait" if s["stage"] == "applied" else END, ["wait", END])
     graph.add_conditional_edges("wait", lambda s: WAIT_ROUTES[s["event"]["type"]], list(set(WAIT_ROUTES.values())))
     graph.add_conditional_edges("courier", courier.route, ["brief", "critic", "chaser", "wait"])

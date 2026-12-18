@@ -66,16 +66,38 @@ class Gmail:
             )
         return messages
 
-    def _send(self, to: str, subject: str, body: str, thread_id: str, in_reply_to: str) -> str:
+    def _send(
+        self,
+        to: str,
+        subject: str,
+        body: str,
+        thread_id: str,
+        in_reply_to: str,
+        attachment_path: Path | None = None,
+        attachment_name: str = "cv.pdf",
+    ) -> str:
         message = EmailMessage()
         message["To"] = to
-        message["Subject"] = subject if subject.lower().startswith("re:") else f"Re: {subject}"
+        outgoing_subject = subject if subject.lower().startswith("re:") else subject
+        message["Subject"] = outgoing_subject if not in_reply_to else (
+            subject if subject.lower().startswith("re:") else f"Re: {subject}"
+        )
         if in_reply_to:
             message["In-Reply-To"] = in_reply_to
             message["References"] = in_reply_to
         message.set_content(body)
+        if attachment_path and attachment_path.exists():
+            message.add_attachment(
+                attachment_path.read_bytes(),
+                maintype="application",
+                subtype="pdf",
+                filename=attachment_name or attachment_path.name,
+            )
         raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
-        sent = self._service.users().messages().send(userId="me", body={"raw": raw, "threadId": thread_id}).execute()
+        payload: dict[str, Any] = {"raw": raw}
+        if thread_id:
+            payload["threadId"] = thread_id
+        sent = self._service.users().messages().send(userId="me", body=payload).execute()
         return sent["id"]
 
     async def read_mail(self, after_epoch: int) -> list[dict[str, Any]]:
@@ -85,5 +107,17 @@ class Gmail:
         profile = await asyncio.to_thread(self._service.users().getProfile(userId="me").execute)
         return profile.get("emailAddress", "connected")
 
-    async def send_mail(self, to: str, subject: str, body: str, thread_id: str, in_reply_to: str) -> str:
-        return await asyncio.to_thread(self._send, to, subject, body, thread_id, in_reply_to)
+    async def send_mail(
+        self,
+        to: str,
+        subject: str,
+        body: str,
+        thread_id: str,
+        in_reply_to: str,
+        *,
+        attachment_path: Path | None = None,
+        attachment_name: str = "cv.pdf",
+    ) -> str:
+        return await asyncio.to_thread(
+            self._send, to, subject, body, thread_id, in_reply_to, attachment_path, attachment_name
+        )

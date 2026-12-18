@@ -12,8 +12,8 @@ from findmeajob.graph import build_graph
 from findmeajob.memory import CASES, index_case, now
 
 log = logging.getLogger(__name__)
-RETRYABLE = ("judge", "tailor", "clerk", "courier", "brief", "critic", "archivist", "chaser")
-BEFORE_APPLYING = ("judge", "tailor", "clerk")
+RETRYABLE = ("judge", "tailor", "clerk", "mailer", "courier", "brief", "critic", "archivist", "chaser")
+BEFORE_APPLYING = ("judge", "tailor", "clerk", "mailer")
 
 
 class Workflow:

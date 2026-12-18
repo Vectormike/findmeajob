@@ -33,8 +33,14 @@ async def _myjobmag_apply_url(client: httpx.AsyncClient, url: str) -> str | None
         page = (await client.get(url)).text
     except httpx.HTTPError:
         return None
-    link = BeautifulSoup(page, "html.parser").select_one("a[href*='/apply-now/']")
-    return urljoin(url, link["href"]) if link else None
+    soup = BeautifulSoup(page, "html.parser")
+    link = soup.select_one("a[href*='/apply-now/']")
+    if link:
+        return urljoin(url, link["href"])
+    mailto = soup.select_one('a[href^="mailto:"]')
+    if mailto and mailto.get("href"):
+        return mailto["href"].strip()
+    return None
 
 
 async def employer_apply_url(posting: dict[str, Any]) -> str | None:

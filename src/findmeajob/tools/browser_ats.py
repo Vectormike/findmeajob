@@ -44,6 +44,13 @@ STRATEGIES = (
             '[data-automation-id="applicationConfirmation"]',
         ),
     ),
+    AtsStrategy(
+        "google_forms",
+        ("docs.google.com",),
+        next_selectors=('div[role="button"]:has-text("Next")',),
+        submit_selectors=('div[role="button"]:has-text("Submit")',),
+        success_selectors=(".freebirdFormviewerViewResponseConfirmationMessage",),
+    ),
 )
 
 

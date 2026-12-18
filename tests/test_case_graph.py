@@ -88,7 +88,7 @@ async def test_reply_is_sent_only_after_approval(workflow, deps):
 
     await workflow.resume("c1", {"type": "approve", "body": "Yes, Tuesday works."})
     case = await workflow.case("c1")
-    assert deps.gmail.sent == [("jane@acme.com", "Quick question", "Yes, Tuesday works.")]
+    assert deps.gmail.sent[0][:3] == ("jane@acme.com", "Quick question", "Yes, Tuesday works.")
     assert case["draft"] is None and len(case["sent"]) == 1
 
 

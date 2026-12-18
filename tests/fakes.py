@@ -8,6 +8,7 @@ from findmeajob.agents.chaser import Draft
 from findmeajob.agents.clerk import FieldAnswer, FormAnswers, SalaryRange
 from findmeajob.agents.courier import MailRead
 from findmeajob.agents.critic import Debrief
+from findmeajob.agents.mailer import ApplicationEmail
 from findmeajob.agents.judge import FitArea, FitNote
 from findmeajob.agents.tailor import CvChange, TailoredCv
 from findmeajob.memory import Story
@@ -70,6 +71,10 @@ class FakeModel:
             ),
             Proposals: lambda: Proposals(proposals=[Proposal(kind="lesson", text="Lead with a metric")]),
             Draft: lambda: Draft(body="Thanks for your time."),
+            ApplicationEmail: lambda: ApplicationEmail(
+                subject="Application — Backend Engineer at Acme",
+                body="Hello,\n\nPlease find my CV attached.\n\nBest,\nAda",
+            ),
             CvFacts: lambda: CvFacts(
                 name="Ada Lovelace",
                 email="ada@example.com",
@@ -168,6 +173,8 @@ class FakeChrome:
         yield FakeSession(self)
 
     async def render_pdf(self, html: str, path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"%PDF-1.4")
         return path
 
     async def healthcheck(self) -> None:
@@ -179,8 +186,18 @@ class FakeGmail:
         self.sent: list[tuple[str, ...]] = []
         self.inbox: list[dict[str, Any]] = []
 
-    async def send_mail(self, to: str, subject: str, body: str, thread_id: str, in_reply_to: str) -> str:
-        self.sent.append((to, subject, body))
+    async def send_mail(
+        self,
+        to: str,
+        subject: str,
+        body: str,
+        thread_id: str,
+        in_reply_to: str,
+        *,
+        attachment_path: Path | None = None,
+        attachment_name: str = "cv.pdf",
+    ) -> str:
+        self.sent.append((to, subject, body, str(attachment_path or "")))
         return "sent-1"
 
     async def healthcheck(self) -> str:

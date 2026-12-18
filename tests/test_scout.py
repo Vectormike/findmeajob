@@ -23,7 +23,7 @@ async def test_repeat_sweep_redisplays_existing_case_without_reopening(workflow,
         {"company": listing.company, "title": listing.title, "stage": "skipped"},
     )
 
-    async def batches(region, skill, arrangement, the_muse_api_key=None, title_only=False):
+    async def batches(region, skill, arrangement, the_muse_api_key=None, title_only=False, hirify_api_key=None):
         yield [listing]
 
     monkeypatch.setattr(scout, "search_job_batches", batches)

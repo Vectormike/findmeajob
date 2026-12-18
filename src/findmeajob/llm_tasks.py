@@ -13,6 +13,7 @@ FAST_MODEL_TASKS = frozenset(
         "cv_extract",
         "scout_extract",
         "research_salary",
+        "mailer",
     }
 )
 
@@ -36,6 +37,7 @@ TASKS: dict[str, LlmTaskSpec] = {
     "cv_extract": LlmTaskSpec("low", 60, use_fast_model=True),
     "scout_extract": LlmTaskSpec("low", 75, use_fast_model=True),
     "research_salary": LlmTaskSpec("low", 90, use_fast_model=True),
+    "mailer": LlmTaskSpec("low", 75, use_fast_model=True),
 }
 
 

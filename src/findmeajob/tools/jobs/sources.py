@@ -7,6 +7,7 @@ from urllib.parse import quote_plus, urljoin
 import httpx
 from bs4 import BeautifulSoup
 
+from findmeajob.tools.jobs.linkedin import linkedin_jobs
 from findmeajob.tools.jobs.listing import Listing, html_to_text
 from findmeajob.tools.jobs.logos import usable_logo
 
@@ -177,4 +178,5 @@ SOURCES = (
     Source("remotive", None, remotive),
     Source("remoteok", None, remoteok),
     Source("jobicy", None, jobicy),
+    Source("linkedin", None, linkedin_jobs),
 )

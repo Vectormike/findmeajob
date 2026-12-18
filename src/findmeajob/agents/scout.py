@@ -10,6 +10,8 @@ from findmeajob.llm import agent_ask
 from findmeajob.prompt_text import PAGE_TEXT_LIMIT, trim_text
 from findmeajob.memory import CASES, index_case, is_skipped, list_values, now, read_profile, set_status
 from findmeajob.tools.jobs import search_job_batches
+from findmeajob.tools.jobs.apply_route import enrich_posting_apply_route
+from findmeajob.tools.jobs.dedupe import dedupe_listings, job_dedupe_key
 from findmeajob.tools.jobs.listing import Listing
 from findmeajob.workflow import Workflow
 
@@ -32,7 +34,7 @@ def case_id_for(*parts: str) -> str:
 
 
 def job_key(company: str, title: str) -> str:
-    return f"{company.strip().lower()}|{title.strip().lower()}"
+    return job_dedupe_key(company, title)
 
 
 def _detail(found: int, opened: int, rediscovered: int, skill: str, region: str, arrangement: str) -> str:
@@ -47,11 +49,13 @@ async def _fill(workflow: Workflow, listing: Listing, posting: dict[str, Any]) -
     except Exception:
         log.warning("Could not find a logo for %s", listing.company)
     if len(listing.description) >= SHORT_DESCRIPTION:
+        await enrich_posting_apply_route(posting, workflow.deps.employer_apply_url)
         return
     try:
         posting["description"] = (await workflow.deps.fetch_page(listing.url))["text"]
     except Exception:
         log.warning("Could not read %s", listing.url)
+    await enrich_posting_apply_route(posting, workflow.deps.employer_apply_url)
 
 
 async def _open(
@@ -75,6 +79,7 @@ async def run(
     limit: int,
     the_muse_api_key: str | None = None,
     title_only: bool = False,
+    hirify_api_key: str | None = None,
 ) -> int:
     filters = {"region": region, "skill": skill, "arrangement": arrangement}
     run_id = now()
@@ -88,8 +93,11 @@ async def run(
     picked: list[tuple[str, dict[str, Any], Listing]] = []
     found = 0
     try:
-        async for listings in search_job_batches(region, skill, arrangement, the_muse_api_key, title_only):
+        async for listings in search_job_batches(
+            region, skill, arrangement, the_muse_api_key, title_only, hirify_api_key
+        ):
             found += len(listings)
+            listings = dedupe_listings(listings)
             batch: list[tuple[str, dict[str, Any], Listing]] = []
             for listing in listings:
                 if len(picked) + len(batch) >= limit:
@@ -158,5 +166,6 @@ async def add_link(workflow: Workflow, url: str) -> str:
             details["logo"] = await workflow.deps.company_logo(details)
         except Exception:
             log.warning("Could not find a logo for %s", details["company"])
-        await workflow.start(case_id, {**details, "apply_url": details["apply_url"] or url}, {})
+        await enrich_posting_apply_route(details, workflow.deps.employer_apply_url)
+        await workflow.start(case_id, {**details, "apply_url": details.get("apply_url") or url}, {})
     return case_id

@@ -219,6 +219,7 @@ def test_employer_board_matches_one_title():
 
 def test_common_ats_hosts_get_a_strategy():
     assert strategy_for("https://boards.greenhouse.io/acme").name == "greenhouse"
+    assert strategy_for("https://docs.google.com/forms/d/e/abc/viewform").name == "google_forms"
     assert strategy_for("https://jobs.lever.co/acme").name == "lever"
     assert strategy_for("https://jobs.ashbyhq.com/acme").name == "ashby"
     assert strategy_for("https://acme.wd5.myworkdayjobs.com/jobs").name == "workday"

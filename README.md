@@ -15,7 +15,8 @@ Scout lives **outside** the LangGraph graph: it searches job sources, deduplicat
 | **Scout** | Sweeps boards for region, skill, and arrangement; opens a case per new vacancy |
 | **Judge** | Fit note: apply, stretch, or skip (ends early on skip) |
 | **Tailor** | Job-specific CV from your master CV and profile |
-| **Clerk** | Fills and submits the application in Chrome (may pause for captcha) |
+| **Clerk** | Fills browser, LinkedIn Easy Apply, and Google Form applications in Chrome (may pause for captcha/login) |
+| **Mailer** | Sends email applications with the tailored CV PDF via Gmail (after the apply gate) |
 | **Courier** | Polls Gmail, files mail on the right case, routes follow-ups |
 | **Brief** | Interview prep from research on the company and role |
 | **Critic** | Debrief from Read AI meeting notes or feedback |
@@ -31,7 +32,10 @@ flowchart TD
     J -->|apply / stretch| T[Tailor]
     T --> G{{apply gate — you approve submit}}
     G -->|decline| END0([End])
-    G -->|submit| C[Clerk]
+    G -->|submit| R{apply route}
+    R -->|browser / LinkedIn / form| C[Clerk]
+    R -->|email| M[Mailer]
+    M -->|applied| W
     C -->|not applied| END2([End])
     C -->|applied| W{{wait — human / mail / notes}}
     W -->|mail| CO[Courier]
@@ -59,7 +63,7 @@ Persistence: **PostgreSQL** stores LangGraph checkpoint and store data in `dev` 
 - **Node.js 24** — see `frontend/.nvmrc`
 - **Docker** — Postgres via `docker compose` (local dev and production-like runs)
 - **Google Chrome** — Clerk and browser tests use Playwright’s Chrome channel (`channel="chrome"`). After install: `uv run playwright install-deps chromium` on Linux if system libraries are missing
-- Optional: Gmail OAuth client files, Read AI webhook, xAI API key, The Muse API key (Scout only)
+- Optional: Gmail OAuth client files, Read AI webhook, xAI API key, The Muse API key, Hirify Agent API key (Scout only)
 
 ## Environment variables
 
@@ -80,7 +84,7 @@ Copy `.env.example` to `.env` (git-ignored):
 | `DATA_DIR` | On-disk case artifacts (e.g. tailored CV PDFs) |
 | `SCOUT_MAX_CASES` | Cap on new cases per Scout sweep from the UI/CLI |
 
-`THE_MUSE_API_KEY` (optional, in settings only) feeds The Muse source when set.
+`THE_MUSE_API_KEY` and `HIRIFY_API_KEY` (optional) enable The Muse and Hirify Scout sources when set. LinkedIn guest search is always available; Easy Apply needs a signed-in Chrome profile at `CHROME_PROFILE_DIR`. Scout deduplicates the same role across sources and prefers direct employer ATS links when both an aggregator and a Greenhouse/Lever/Ashby URL are known.
 
 ## Quickstart
 

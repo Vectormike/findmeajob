@@ -162,6 +162,8 @@
 								{:else if r.arrangement && r.arrangement !== 'any'}<span class="tag violet">{label(r.arrangement)}</span>{/if}
 								{#if r.salary}<span class="tag">{r.salary}</span>{/if}
 								{#if r.source}<span class="tag ghost">via {r.source}</span>{/if}
+								{#if r.apply_route && r.apply_route !== 'browser'}<span class="tag ghost">{r.apply_route === 'email' ? 'Email apply' : r.apply_route === 'linkedin_easy_apply' ? 'LinkedIn Easy Apply' : r.apply_route === 'google_forms' ? 'Google Form' : r.apply_route}</span>{/if}
+								{#if r.alt_sources?.length}<span class="tag ghost">also {r.alt_sources.filter((s) => s !== r.source).join(', ')}</span>{/if}
 							</span>
 						</span>
 						<span class="end">
