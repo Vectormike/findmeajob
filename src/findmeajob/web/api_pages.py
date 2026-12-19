@@ -19,6 +19,18 @@ from findmeajob.web.common import AGENTS, all_cases, background, statuses, workf
 
 router = APIRouter()
 KEEPALIVE_SECONDS = 20
+
+
+def _http_client_error_detail(service: str, error: Exception) -> str:
+    if isinstance(error, httpx.HTTPStatusError):
+        return f"{service} returned HTTP {error.response.status_code}."
+    if isinstance(error, httpx.TimeoutException):
+        return f"{service} timed out. Try again in a moment."
+    if isinstance(error, httpx.RequestError):
+        message = str(error).strip()
+        return message or f"Could not reach {service}. Check your network and try again."
+    message = str(error).strip()
+    return message or f"{service} check failed."
 MAX_CV_BYTES = 5 * 1024 * 1024
 
 INTEGRATIONS = [
@@ -156,15 +168,19 @@ async def test_integration(request: Request, key: str) -> dict[str, Any]:
         elif key == "hirify":
             if not settings.hirify_api_key:
                 raise RuntimeError("HIRIFY_API_KEY is missing.")
-            async with httpx.AsyncClient() as client:
-                detail = await hirify_healthcheck(client, settings.hirify_api_key)
+            try:
+                async with httpx.AsyncClient() as client:
+                    detail = await hirify_healthcheck(client, settings.hirify_api_key)
+            except Exception as error:
+                raise RuntimeError(_http_client_error_detail("Hirify API", error)) from error
         else:
             raise HTTPException(404, "that integration doesn't exist.")
     except HTTPException:
         raise
     except Exception as error:
-        await set_status(workflow.store, key, False, str(error)[:300])
-        raise HTTPException(409, str(error)) from error
+        detail = str(error).strip() or "Integration check failed."
+        await set_status(workflow.store, key, False, detail[:300])
+        raise HTTPException(409, detail) from error
     await set_status(workflow.store, key, True, detail)
     return {"status": "connected", "detail": detail}
 
