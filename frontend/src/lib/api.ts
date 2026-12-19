@@ -57,6 +57,18 @@ export type Mail = {
 
 export type Claim = { text: string; source_url: string };
 
+export type LlmUsage = {
+	task: string;
+	model?: string;
+	effort?: string;
+	latency_ms?: number;
+	input_tokens?: number;
+	output_tokens?: number;
+	cached_tokens?: number;
+	short_circuited?: boolean;
+	reason?: string;
+};
+
 export type FitArea = { verdict: string; covered: string[]; missing: string[] };
 
 export type Case = {
@@ -136,6 +148,7 @@ export type Case = {
 	draft?: { kind: string; to: string; subject: string; body: string; error?: string } | null;
 	sent: { to: string; subject: string; body: string; at: string }[];
 	status_audit?: { at: string; from: string; to: string; source: string; summary: string; mail_id?: string }[];
+	llm_usage?: LlmUsage[];
 };
 
 export type CaseDetail = { case: Case; index: CaseRow; waiting: boolean; retryable: string[]; captcha: boolean };

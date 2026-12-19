@@ -25,7 +25,12 @@ PROFILE_SEED = {
 @contextmanager
 def client(deps, tmp_path):
     settings = Settings(
-        _env_file=None, app_env="test", data_dir=tmp_path, readai_webhook_secret="s3cret", ui_dir=tmp_path / "none"
+        _env_file=None,
+        app_env="test",
+        data_dir=tmp_path,
+        readai_webhook_secret="s3cret",
+        hirify_api_key="test-hirify",
+        ui_dir=tmp_path / "none",
     )
     with TestClient(create_app(settings, deps)) as http:
 
@@ -146,15 +151,57 @@ def test_answering_what_clerk_missed_saves_it_and_reruns_clerk(deps, tmp_path):
         assert http.post("/api/cases/c1/facts", json={"facts": []}).status_code == 422
 
 
-def test_integrations_have_working_health_checks(deps, tmp_path):
+def test_integrations_have_working_health_checks(deps, tmp_path, monkeypatch):
+    async def fake_hirify_ping(client, api_key: str) -> str:
+        assert api_key == "test-hirify"
+        return "Hirify API accepted the key."
+
+    monkeypatch.setattr("findmeajob.web.api_pages.hirify_healthcheck", fake_hirify_ping)
     with client(deps, tmp_path) as http:
         cards = {card["key"]: card for card in http.get("/api/integrations").json()}
         assert all(card["active"] for card in cards.values())
-        for key in ("gmail", "readai", "chrome", "xai"):
+        for key in ("gmail", "readai", "chrome", "xai", "hirify"):
             response = http.post(f"/api/integrations/{key}/test")
             assert response.status_code == 200, response.text
         refreshed = {card["key"]: card for card in http.get("/api/integrations").json()}
         assert all(card["status"]["ok"] for card in refreshed.values())
+
+
+def test_hirify_integration_test_requires_key(deps, tmp_path, monkeypatch):
+    async def fail_ping(client, api_key: str) -> str:
+        raise AssertionError("should not call Hirify when key is missing")
+
+    monkeypatch.setattr("findmeajob.web.api_pages.hirify_healthcheck", fail_ping)
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        data_dir=tmp_path,
+        readai_webhook_secret="s3cret",
+        hirify_api_key=None,
+        ui_dir=tmp_path / "none",
+    )
+    with TestClient(create_app(settings, deps)) as http:
+        response = http.post("/api/integrations/hirify/test")
+        assert response.status_code == 409
+        assert "HIRIFY_API_KEY" in response.json()["detail"]
+        cards = {card["key"]: card for card in http.get("/api/integrations").json()}
+        assert cards["hirify"]["active"] is False
+
+
+def test_hirify_integration_test_reports_timeout(deps, tmp_path, monkeypatch):
+    import httpx
+
+    async def timeout_ping(client, api_key: str) -> str:
+        raise httpx.ReadTimeout("")
+
+    monkeypatch.setattr("findmeajob.web.api_pages.hirify_healthcheck", timeout_ping)
+    with client(deps, tmp_path) as http:
+        response = http.post("/api/integrations/hirify/test")
+        assert response.status_code == 409
+        assert response.json()["detail"] == "Hirify API timed out. Try again in a moment."
+        refreshed = {card["key"]: card for card in http.get("/api/integrations").json()}
+        assert refreshed["hirify"]["status"]["ok"] is False
+        assert refreshed["hirify"]["status"]["detail"] == "Hirify API timed out. Try again in a moment."
 
 
 def test_gmail_connect_explains_missing_oauth_file(deps, tmp_path):

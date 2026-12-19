@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { AudioLines, BadgeCheck, CircleAlert, Globe, Mail, Sparkles } from '@lucide/svelte';
+	import { AudioLines, BadgeCheck, Briefcase, CircleAlert, Globe, Mail, Sparkles } from '@lucide/svelte';
 	import type { Component } from 'svelte';
 	import { untrack } from 'svelte';
 	import { api, type Integration } from '#lib/api.ts';
@@ -12,7 +12,12 @@
 		gmail: { icon: Mail, color: '#ea4335', setup: 'Add Google Desktop OAuth credentials at secrets/gmail_client.json, then hit Connect.' },
 		readai: { icon: AudioLines, color: '#7c3aed', setup: 'Set READAI_WEBHOOK_SECRET, restart, then use /webhooks/readai/<secret> in Read AI.' },
 		chrome: { icon: Globe, color: '#1a73e8', setup: 'Clerk uses a private headless browser. Hit Test to verify it.' },
-		xai: { icon: Sparkles, color: '#111827', setup: 'Set XAI_API_KEY and restart, then hit Test.' }
+		xai: { icon: Sparkles, color: '#111827', setup: 'Set XAI_API_KEY and restart, then hit Test.' },
+		hirify: {
+			icon: Briefcase,
+			color: '#0d9488',
+			setup: 'Set HIRIFY_API_KEY and restart, then hit Test.'
+		}
 	};
 
 	let cards = $state<Integration[]>([]);
