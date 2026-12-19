@@ -3,6 +3,14 @@ from findmeajob.tools.jobs.listing import Listing, html_to_text
 API_BASE = "https://api.hirify.me/api/agent"
 
 
+async def hirify_healthcheck(client, api_key: str) -> str:
+    headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+    payload = {"query": "engineer", "limit": 1}
+    response = await client.post(f"{API_BASE}/vacancies/search", json=payload, headers=headers, timeout=20)
+    response.raise_for_status()
+    return "Hirify API accepted the key."
+
+
 async def hirify_jobs(client, skill: str, api_key: str) -> list[Listing]:
     if not api_key:
         return []

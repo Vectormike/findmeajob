@@ -3,6 +3,7 @@ import hmac
 from collections.abc import AsyncIterator
 from typing import Any, Literal
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
@@ -12,23 +13,42 @@ from findmeajob.memory import LESSONS, Profile, list_values, read_profile, set_s
 from findmeajob.profile_from_cv import merge_facts, read_cv
 from findmeajob.tools.documents import extract_text
 from findmeajob.tools.gmail import Gmail, authorize
+from findmeajob.tools.jobs.hirify import hirify_healthcheck
 from findmeajob.tools.readai import read_meeting_notes
 from findmeajob.web.common import AGENTS, all_cases, background, statuses, workflow_of
 
 router = APIRouter()
 KEEPALIVE_SECONDS = 20
+
+
+def _http_client_error_detail(service: str, error: Exception) -> str:
+    if isinstance(error, httpx.HTTPStatusError):
+        return f"{service} returned HTTP {error.response.status_code}."
+    if isinstance(error, httpx.TimeoutException):
+        return f"{service} timed out. Try again in a moment."
+    if isinstance(error, httpx.RequestError):
+        message = str(error).strip()
+        return message or f"Could not reach {service}. Check your network and try again."
+    message = str(error).strip()
+    return message or f"{service} check failed."
 MAX_CV_BYTES = 5 * 1024 * 1024
 
 INTEGRATIONS = [
     {
         "key": "gmail",
         "name": "Gmail",
-        "agents": ["courier", "chaser"],
-        "job": "Reads job mail and sends approved replies.",
+        "agents": ["courier", "chaser", "mailer"],
+        "job": "Reads job mail, sends email applications, and sends approved replies.",
     },
     {"key": "readai", "name": "Read AI", "agents": ["critic"], "job": "Sends meeting notes after each interview."},
     {"key": "chrome", "name": "Chrome", "agents": ["clerk"], "job": "Fills and submits application forms."},
     {"key": "xai", "name": "Grok", "agents": list(AGENTS), "job": "The model every agent thinks with."},
+    {
+        "key": "hirify",
+        "name": "Hirify",
+        "agents": ["scout"],
+        "job": "Extra vacancies from Hirify when Scout sweeps your filters.",
+    },
 ]
 
 
@@ -103,12 +123,14 @@ async def integrations_view(request: Request) -> list[dict[str, Any]]:
         "readai": bool(settings.readai_webhook_secret),
         "chrome": workflow.deps.chrome is not None,
         "xai": workflow.deps.model is not None,
+        "hirify": bool(settings.hirify_api_key),
     }
     active = {
         "gmail": workflow.deps.gmail is not None,
         "readai": bool(settings.readai_webhook_secret),
         "chrome": workflow.deps.chrome is not None,
         "xai": workflow.deps.model is not None,
+        "hirify": bool(settings.hirify_api_key),
     }
     return [
         {
@@ -143,13 +165,22 @@ async def test_integration(request: Request, key: str) -> dict[str, Any]:
             if not workflow.deps.model:
                 raise RuntimeError("XAI_API_KEY is missing.")
             detail = f"{settings.xai_model} is configured."
+        elif key == "hirify":
+            if not settings.hirify_api_key:
+                raise RuntimeError("HIRIFY_API_KEY is missing.")
+            try:
+                async with httpx.AsyncClient() as client:
+                    detail = await hirify_healthcheck(client, settings.hirify_api_key)
+            except Exception as error:
+                raise RuntimeError(_http_client_error_detail("Hirify API", error)) from error
         else:
             raise HTTPException(404, "that integration doesn't exist.")
     except HTTPException:
         raise
     except Exception as error:
-        await set_status(workflow.store, key, False, str(error)[:300])
-        raise HTTPException(409, str(error)) from error
+        detail = str(error).strip() or "Integration check failed."
+        await set_status(workflow.store, key, False, detail[:300])
+        raise HTTPException(409, detail) from error
     await set_status(workflow.store, key, True, detail)
     return {"status": "connected", "detail": detail}
 
