@@ -15,7 +15,8 @@ from findmeajob.llm import get_model
 from findmeajob.memory import open_memory, set_status
 from findmeajob.tools.chrome import Chrome
 from findmeajob.tools.gmail import Gmail
-from findmeajob.web import api_cases, api_pages
+from findmeajob.scheduled_sweeps import scheduled_sweeps_forever
+from findmeajob.web import api_cases, api_pages, api_scheduled_sweeps
 from findmeajob.workflow import Workflow
 
 
@@ -59,7 +60,18 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
             app.state.workflow = workflow
             app.state.tasks = set()
             app.state.gmail_poller = poller
+            app.state.scout_schedule_lock = asyncio.Lock()
+            app.state.scout_admission_lock = asyncio.Lock()
+            app.state.scheduled_sweep_running: set[str] = set()
+            scheduler = None
+            if not deps and settings.app_env != "test":
+                scheduler = asyncio.create_task(scheduled_sweeps_forever(app))
+            app.state.sweep_scheduler = scheduler
             yield
+            if app.state.sweep_scheduler:
+                app.state.sweep_scheduler.cancel()
+                with suppress(asyncio.CancelledError):
+                    await app.state.sweep_scheduler
             if app.state.gmail_poller:
                 app.state.gmail_poller.cancel()
                 with suppress(asyncio.CancelledError):
@@ -70,6 +82,7 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
     app = FastAPI(title="findmeajob", lifespan=lifespan)
     app.include_router(api_cases.router)
     app.include_router(api_pages.router)
+    app.include_router(api_scheduled_sweeps.router)
     if settings.ui_dir.is_dir():
         app.mount("/", SinglePageApp(directory=settings.ui_dir, html=True), name="ui")
     return app

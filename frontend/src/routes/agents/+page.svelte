@@ -4,15 +4,28 @@
 	import { api, type AgentCard } from '#lib/api.ts';
 	import AgentAvatar from '#lib/components/AgentAvatar.svelte';
 	import FilterColumn from '#lib/components/FilterColumn.svelte';
+	import ScheduledSweeps from '#lib/components/ScheduledSweeps.svelte';
 	import { ago } from '#lib/format.ts';
 	import { live } from '#lib/live.svelte.ts';
 
 	let cards = $state<AgentCard[]>([]);
+	let schedules = $state<Awaited<ReturnType<typeof api.sweepSchedules>>['schedules']>([]);
+	let regions = $state<{ name: string; countries: string[] }[]>([]);
+	let arrangements = $state<string[]>(['any']);
 	let group = $state('all');
 
 	$effect(() => {
 		void live.tick;
-		untrack(async () => (cards = await api.agents()));
+		untrack(() => {
+			void api.agents().then((agentCards) => (cards = agentCards));
+			void api.cases().then((meta) => {
+				regions = meta.regions;
+				arrangements = meta.arrangements;
+			});
+			void api.sweepSchedules()
+				.then((data) => (schedules = data.schedules))
+				.catch(() => {});
+		});
 	});
 
 	const working = $derived(new Map(Object.entries(live.working).map(([caseId, name]) => [name, caseId])));
@@ -30,6 +43,7 @@
 	<FilterColumn title="Overview" items={counts} bind:active={group} />
 	<section class="main">
 		<h1>Agents</h1>
+		<ScheduledSweeps bind:schedules {regions} {arrangements} />
 		<div class="grid">
 			{#each shown as card (card.name)}
 				<article class="card tile">

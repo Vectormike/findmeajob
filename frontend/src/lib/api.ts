@@ -196,6 +196,23 @@ export type MemoryEntry = { key: string; kind: 'lesson' | 'story'; text: string;
 
 export type AgentCard = { name: string; job: string; count: number; last: CaseRow | null };
 
+export type ScheduledSweep = {
+	id: string;
+	skill: string;
+	region: string;
+	arrangement: string;
+	title_only: boolean;
+	limit: number;
+	interval_minutes: number | null;
+	daily_at: string | null;
+	enabled: boolean;
+	last_run_at: string;
+	next_run_at: string;
+	last_status: 'idle' | 'running' | 'ok' | 'error';
+	last_error: string;
+	created_at: string;
+};
+
 export type Integration = {
 	key: string;
 	name: string;
@@ -253,5 +270,20 @@ export const api = {
 		request<{ profile: Profile; memory: MemoryEntry[] }>('POST', `/profile/memory/${key}/${decision}`),
 	integrations: () => request<Integration[]>('GET', '/integrations'),
 	testIntegration: (key: string) => request<{ status: string; detail: string }>('POST', `/integrations/${key}/test`),
-	connectGmail: () => request<{ status: string; detail: string }>('POST', '/integrations/gmail/connect')
+	connectGmail: () => request<{ status: string; detail: string }>('POST', '/integrations/gmail/connect'),
+	sweepSchedules: () => request<{ schedules: ScheduledSweep[] }>('GET', '/sweeps/schedules'),
+	createSweepSchedule: (body: {
+		skill: string;
+		region: string;
+		arrangement: string;
+		title_only?: boolean;
+		limit?: number;
+		interval_minutes?: number;
+		daily_at?: string;
+		enabled?: boolean;
+	}) => request<ScheduledSweep>('POST', '/sweeps/schedules', body),
+	patchSweepSchedule: (id: string, body: Partial<ScheduledSweep>) =>
+		request<ScheduledSweep>('PATCH', `/sweeps/schedules/${id}`, body),
+	deleteSweepSchedule: (id: string) => request<{ status: string }>('DELETE', `/sweeps/schedules/${id}`),
+	runSweepSchedule: (id: string) => request<{ status: string }>('POST', `/sweeps/schedules/${id}/run`)
 };
