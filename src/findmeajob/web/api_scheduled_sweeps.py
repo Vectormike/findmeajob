@@ -11,7 +11,9 @@ from findmeajob.scheduled_sweeps import (
     get_scheduled_sweep,
     list_scheduled_sweeps,
     patch_scheduled_sweep,
+    release_sweep_reservation,
     run_sweep_once,
+    try_reserve_sweep,
 )
 from findmeajob.web.common import background, workflow_of
 
@@ -62,11 +64,21 @@ async def schedules_run_now(request: Request, sweep_id: str) -> dict[str, str]:
     workflow = workflow_of(request)
     if not await get_scheduled_sweep(workflow.store, sweep_id):
         raise HTTPException(404, "that schedule doesn't exist.")
+    if not await try_reserve_sweep(request.app, sweep_id):
+        raise HTTPException(409, "scout is already sweeping.")
 
     async def work() -> None:
-        await run_sweep_once(request.app, workflow, request.app.state.settings, sweep_id, force=True)
+        try:
+            await run_sweep_once(
+                request.app,
+                workflow,
+                request.app.state.settings,
+                sweep_id,
+                force=True,
+                reserved=True,
+            )
+        finally:
+            release_sweep_reservation(request.app, sweep_id)
 
-    if request.app.state.scout_schedule_lock.locked():
-        raise HTTPException(409, "a scheduled scout sweep is already running.")
     background(request, work())
     return {"status": "running"}

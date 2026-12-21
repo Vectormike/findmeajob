@@ -16,12 +16,15 @@
 
 	$effect(() => {
 		void live.tick;
-		untrack(async () => {
-			const [agentCards, meta, sweepData] = await Promise.all([api.agents(), api.cases(), api.sweepSchedules()]);
-			cards = agentCards;
-			regions = meta.regions;
-			arrangements = meta.arrangements;
-			schedules = sweepData.schedules;
+		untrack(() => {
+			void api.agents().then((agentCards) => (cards = agentCards));
+			void api.cases().then((meta) => {
+				regions = meta.regions;
+				arrangements = meta.arrangements;
+			});
+			void api.sweepSchedules()
+				.then((data) => (schedules = data.schedules))
+				.catch(() => {});
 		});
 	});
 

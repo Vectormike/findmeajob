@@ -90,20 +90,31 @@ async def case_view(request: Request, case_id: str) -> dict[str, Any]:
 
 @router.post("/scout", status_code=202)
 async def run_scout(request: Request, run: ScoutRun) -> dict[str, str]:
+    from findmeajob.scheduled_sweeps import release_sweep_reservation, try_reserve_sweep
+
     settings = request.app.state.settings
-    background(
-        request,
-        scout.run(
-            workflow_of(request),
-            run.region.strip(),
-            run.skill.strip(),
-            run.arrangement,
-            settings.scout_max_cases,
-            settings.the_muse_api_key,
-            run.title_only,
-            settings.hirify_api_key,
-        ),
-    )
+    workflow = workflow_of(request)
+    manual_id = "__manual_scout__"
+    if not await try_reserve_sweep(request.app, manual_id):
+        raise HTTPException(409, "scout is already sweeping.")
+
+    async def work() -> None:
+        try:
+            async with request.app.state.scout_schedule_lock:
+                await scout.run(
+                    workflow,
+                    run.region.strip(),
+                    run.skill.strip(),
+                    run.arrangement,
+                    settings.scout_max_cases,
+                    settings.the_muse_api_key,
+                    run.title_only,
+                    settings.hirify_api_key,
+                )
+        finally:
+            release_sweep_reservation(request.app, manual_id)
+
+    background(request, work())
     return {"status": "running"}
 
 

@@ -2,7 +2,7 @@
 	import { Clock, Pause, Play, Radar, Trash2 } from '@lucide/svelte';
 	import { api, type ScheduledSweep } from '#lib/api.ts';
 	import { CAREERS, FIELDS } from '#lib/careers.ts';
-	import { ago, label } from '#lib/format.ts';
+	import { ago, fromNow, label } from '#lib/format.ts';
 
 	let {
 		schedules = $bindable([]),
@@ -29,13 +29,19 @@
 		if (!careers.includes(career)) career = careers[0];
 	});
 
+	function cadenceText(row: ScheduledSweep): string {
+		if (row.daily_at) return `Daily at ${row.daily_at} UTC`;
+		const minutes = row.interval_minutes ?? 1440;
+		return cadenceLabel[minutes] ?? `Every ${minutes}m`;
+	}
+
 	function statusLine(row: ScheduledSweep): string {
 		if (row.last_status === 'running') return 'Running now';
 		if (!row.enabled) return 'Paused';
-		if (row.last_error) return row.last_error;
+		if (row.last_error && row.last_status === 'error') return row.last_error;
 		const bits = [
 			row.last_run_at ? `Last ${ago(row.last_run_at)}` : 'Never run',
-			row.next_run_at && row.enabled ? `Next ${ago(row.next_run_at)}` : ''
+			row.next_run_at && row.enabled ? `Next ${fromNow(row.next_run_at)}` : ''
 		].filter(Boolean);
 		return bits.join(' · ');
 	}
@@ -49,15 +55,19 @@
 		busy = true;
 		note = '';
 		try {
-			await api.createSweepSchedule({
+			const created = await api.createSweepSchedule({
 				region,
 				skill: career,
 				arrangement,
 				interval_minutes: cadence,
 				title_only: true
 			});
-			await refresh();
-			note = `Scout will sweep ${career} in ${region} on a ${cadenceLabel[cadence].toLowerCase()} cadence.`;
+			note = `Scout will sweep ${created.skill} in ${created.region} on a ${cadenceText(created).toLowerCase()} cadence.`;
+			try {
+				await refresh();
+			} catch {
+				schedules = [created, ...schedules.filter((row) => row.id !== created.id)];
+			}
 		} catch (error) {
 			note = error instanceof Error ? error.message : 'Could not save schedule.';
 		} finally {
@@ -66,11 +76,17 @@
 	}
 
 	async function toggle(row: ScheduledSweep) {
-		await api.patchSweepSchedule(row.id, { enabled: !row.enabled });
-		await refresh();
+		note = '';
+		try {
+			await api.patchSweepSchedule(row.id, { enabled: !row.enabled });
+			await refresh();
+		} catch (error) {
+			note = error instanceof Error ? error.message : 'Could not update that schedule.';
+		}
 	}
 
 	async function runNow(row: ScheduledSweep) {
+		note = '';
 		try {
 			await api.runSweepSchedule(row.id);
 			note = `Scout is running ${row.skill} / ${row.region} now.`;
@@ -81,8 +97,14 @@
 	}
 
 	async function remove(row: ScheduledSweep) {
-		await api.deleteSweepSchedule(row.id);
-		await refresh();
+		note = '';
+		try {
+			await api.deleteSweepSchedule(row.id);
+			schedules = schedules.filter((item) => item.id !== row.id);
+			await refresh();
+		} catch (error) {
+			note = error instanceof Error ? error.message : 'Could not delete that schedule.';
+		}
 	}
 </script>
 
@@ -128,8 +150,8 @@
 				<li class="row between item" class:paused={!row.enabled}>
 					<div class="meta">
 						<b>{row.skill}</b>
-						<span class="small muted">{row.region} · {label(row.arrangement)} · {cadenceLabel[row.interval_minutes ?? 1440] ?? `Every ${row.interval_minutes}m`}</span>
-						<span class="small" class:error-text={Boolean(row.last_error)}>{statusLine(row)}</span>
+						<span class="small muted">{row.region} · {label(row.arrangement)} · {cadenceText(row)}</span>
+						<span class="small" class:error-text={row.last_status === 'error' && Boolean(row.last_error)}>{statusLine(row)}</span>
 					</div>
 					<div class="row actions">
 						<button type="button" class="btn ghost" title={row.enabled ? 'Pause' : 'Resume'} onclick={() => toggle(row)}>

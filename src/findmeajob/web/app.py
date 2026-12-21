@@ -61,9 +61,10 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
             app.state.tasks = set()
             app.state.gmail_poller = poller
             app.state.scout_schedule_lock = asyncio.Lock()
+            app.state.scout_admission_lock = asyncio.Lock()
             app.state.scheduled_sweep_running: set[str] = set()
             scheduler = None
-            if not deps:
+            if not deps and settings.app_env != "test":
                 scheduler = asyncio.create_task(scheduled_sweeps_forever(app))
             app.state.sweep_scheduler = scheduler
             yield

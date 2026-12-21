@@ -7,6 +7,16 @@ export function ago(stamp: string | number | undefined): string {
 	return 'just now';
 }
 
+export function fromNow(stamp: string | number | undefined): string {
+	if (!stamp) return '';
+	const seconds = Math.floor((new Date(stamp).getTime() - Date.now()) / 1000);
+	if (seconds <= 45) return 'soon';
+	for (const [unit, size] of [['d', 86400], ['h', 3600], ['m', 60]] as const) {
+		if (seconds >= size) return `in ${Math.floor(seconds / size)}${unit}`;
+	}
+	return 'in 1m';
+}
+
 export function label(value: string | undefined): string {
 	if (!value) return '';
 	const text = value.replaceAll('_', ' ');
